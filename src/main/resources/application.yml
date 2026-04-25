@@ -7,6 +7,11 @@ spring:
     username: cpcoach
     password: cpcoach
     driver-class-name: org.postgresql.Driver
+    hikari:
+      # Force every pooled connection to UTC so the JVM's local timezone
+      # (Asia/Calcutta — the old IANA name) never reaches PostgreSQL 16,
+      # which only accepts the canonical form Asia/Kolkata.
+      connection-init-sql: "SET TIME ZONE 'UTC'"
   jpa:
     hibernate:
       # DEV ONLY — change to 'validate' or 'none' before any production deployment
@@ -14,8 +19,10 @@ spring:
     show-sql: false
     properties:
       hibernate:
-        dialect: org.hibernate.dialect.PostgreSQLDialect
         format_sql: true
+        # Pin to UTC so the JVM's local timezone (e.g. Asia/Calcutta vs Asia/Kolkata)
+        # never bleeds into PostgreSQL's TimeZone parameter negotiation.
+        jdbc.time_zone: UTC
 
 anthropic:
   api-key: ${ANTHROPIC_API_KEY}
