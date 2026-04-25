@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: cpcoach-postgres
+    environment:
+      POSTGRES_DB:       cpcoach
+      POSTGRES_USER:     cpcoach
+      POSTGRES_PASSWORD: cpcoach
+    ports:
+      - "5432:5432"
+    volumes:
+      - cpcoach-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cpcoach -d cpcoach"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  cpcoach-pgdata:
+    driver: local
