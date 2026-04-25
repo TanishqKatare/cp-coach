@@ -11,9 +11,16 @@ import java.util.List;
 /**
  * Fetches problem metadata from the Codeforces public API.
  *
- * Endpoint used: contest.standings with count=1 — this returns the full
- * problems array for the contest without downloading leaderboard rows.
- * Much cheaper than /problemset.problems which returns every problem ever.
+ * Endpoint: GET /api/problemset.problems
+ *   - No authentication required.
+ *   - Returns all ~11k CF problems; we filter by (contestId, index) locally.
+ *   - Results are cached in the DB after first fetch, so this only fires
+ *     once per unique problem across all users.
+ *
+ * Why not contest.standings?
+ *   That endpoint would be more targeted, but it requires an authenticated
+ *   session even for public contests — it rejected requests with
+ *   "you have to be authenticated to use this method".
  */
 @Component
 public class CodeforcesClient {
@@ -31,19 +38,18 @@ public class CodeforcesClient {
     /**
      * Fetch metadata for a single CF problem.
      *
-     * @param contestId    the numeric contest ID (e.g. 1850)
-     * @param problemIndex the problem letter/index (e.g. "A", "C1")
+     * @param contestId    numeric contest ID (e.g. 1850)
+     * @param problemIndex problem letter, case-insensitive (e.g. "A", "C1")
      * @return a transient Problem entity ready to be persisted
-     * @throws ProblemNotFoundException if the contest or problem index doesn't exist
+     * @throws ProblemNotFoundException if the contest or index doesn't exist
      */
     public Problem getProblem(int contestId, String problemIndex) {
-        CfStandingsResponse response;
+        CfProblemsResponse response;
         try {
             response = restClient.get()
-                    .uri("/contest.standings?contestId={id}&from=1&count=1&showUnofficial=false",
-                            contestId)
+                    .uri("/problemset.problems")
                     .retrieve()
-                    .body(CfStandingsResponse.class);
+                    .body(CfProblemsResponse.class);
         } catch (RestClientException e) {
             throw new ProblemNotFoundException(contestId, problemIndex);
         }
@@ -56,7 +62,8 @@ public class CodeforcesClient {
         }
 
         return response.getResult().getProblems().stream()
-                .filter(p -> problemIndex.equalsIgnoreCase(p.getIndex()))
+                .filter(p -> p.getContestId() == contestId
+                          && problemIndex.equalsIgnoreCase(p.getIndex()))
                 .findFirst()
                 .map(dto -> Problem.builder()
                         .contestId(dto.getContestId())

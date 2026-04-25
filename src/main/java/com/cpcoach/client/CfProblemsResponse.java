@@ -7,13 +7,18 @@ import java.util.List;
 
 /**
  * Deserialisation envelope for:
- *   GET https://codeforces.com/api/contest.standings?contestId=X&from=1&count=1
+ *   GET https://codeforces.com/api/problemset.problems
  *
- * We only care about result.problems; everything else is ignored.
+ * This is a public endpoint — no API key or auth cookie needed.
+ * It returns all ~11k CF problems in one shot; we filter client-side
+ * by contestId + index. Only result.problems is used; everything else
+ * (problemStatistics, etc.) is ignored.
+ *
+ * Note: contest.standings would be more targeted but requires authentication.
  */
 @Data
 @JsonIgnoreProperties(ignoreUnknown = true)
-class CfStandingsResponse {
+class CfProblemsResponse {
 
     private String status;
     private Result result;
