@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(wsl --install --no-distribution 2>&1)"
+    ]
+  }
+}

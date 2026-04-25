@@ -1,0 +1,27 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/cpcoach
+    username: cpcoach
+    password: cpcoach
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      # DEV ONLY — change to 'validate' or 'none' before any production deployment
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+
+anthropic:
+  api-key: ${ANTHROPIC_API_KEY}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /api-docs
