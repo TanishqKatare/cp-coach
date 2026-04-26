@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "PowerShell(wsl --install --no-distribution 2>&1)"
+      "PowerShell(wsl --install --no-distribution 2>&1)",
+      "PowerShell(Select-String -Pattern \"ERROR|Exception|cause|password|refused|FATAL|Caused|error\" -CaseSensitive:$false)"
     ]
   }
 }

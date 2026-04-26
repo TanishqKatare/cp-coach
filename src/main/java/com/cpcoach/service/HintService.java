@@ -1,6 +1,6 @@
 package com.cpcoach.service;
 
-import com.cpcoach.client.ClaudeHintClient;
+import com.cpcoach.client.ClaudeClient;
 import com.cpcoach.client.CodeforcesClient;
 import com.cpcoach.dto.HintDto;
 import com.cpcoach.model.Hint;
@@ -21,7 +21,7 @@ public class HintService {
     private final ProblemRepository problemRepository;
     private final HintRepository    hintRepository;
     private final CodeforcesClient  codeforcesClient;
-    private final ClaudeHintClient  claudeHintClient;
+    private final ClaudeClient       claudeClient;
 
     /**
      * Main entry point.  Flow:
@@ -40,7 +40,7 @@ public class HintService {
             return toDto(cached.get(), true);
         }
 
-        String content = claudeHintClient.generateHint(problem, level);
+        String content = claudeClient.generateHint(problem, level);
 
         Hint hint = Hint.builder()
                 .problem(problem)

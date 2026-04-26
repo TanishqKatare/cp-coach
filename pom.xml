@@ -50,6 +50,12 @@
             <optional>true</optional>
         </dependency>
 
+        <!-- Bean Validation (not bundled in Spring Web by default since Boot 2.3) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
         <!-- Swagger / OpenAPI UI -->
         <dependency>
             <groupId>org.springdoc</groupId>
