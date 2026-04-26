@@ -82,7 +82,10 @@ public class ClaudeClient {
                 .addUserMessage(AnalysisPrompts.build(problem, sourceCode, language, verdict, failingTest))
                 .build();
 
-        return callAndExtract(params, "submission analysis verdict=" + verdict);
+        // stripFences handles the rare case where Claude wraps JSON in ``` despite
+        // instructions. Logging is inside stripFences so frequent hits are visible.
+        return AnalysisPrompts.stripFences(
+                callAndExtract(params, "submission analysis verdict=" + verdict));
     }
 
     // -------------------------------------------------------------------------
