@@ -150,9 +150,11 @@ public final class AnalysisPrompts {
         }
         return """
 
-                (Problem statement not provided. If this problem is in your training data, \
-                use what you know. If not, reflect that uncertainty in your rootCause and \
-                set "confidence": "LOW" rather than guessing what the problem asks.)
+                (The problem statement could not be fetched from Codeforces \
+                — most likely a transient network failure. Reflect this \
+                uncertainty: keep your rootCause cautious and set \
+                "confidence": "LOW". Do not guess what the problem asks based \
+                only on the name and tags.)
                 """;
     }
 

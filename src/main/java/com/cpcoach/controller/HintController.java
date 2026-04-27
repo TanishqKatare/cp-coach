@@ -34,38 +34,25 @@ public class HintController {
               2 = APPROACH     — names the algorithm, no code
               3 = NEAR_SOLUTION — pseudocode-level walkthrough
 
-            Hints are cached by (contestId, problemIndex, level). \
-            If `problemStatement` is provided the cache is bypassed so the \
-            statement is guaranteed to be used — paste it for any contest \
-            that postdates Claude's training cutoff (recent rounds).""",
+            The full problem statement is fetched automatically from the public \
+            Codeforces problem page on first use and cached, so callers only need \
+            to supply (contestId, problemIndex, level). Hints are cached by \
+            (contestId, problemIndex, level).""",
         requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
             required = true,
             content = @Content(
                 mediaType = "application/json",
                 schema = @Schema(implementation = HintRequest.class),
-                examples = {
-                    @ExampleObject(
-                        name = "Known problem (no statement needed)",
-                        summary = "Classic CF problem Claude knows from training",
-                        value = """
-                            {
-                              "contestId": 1850,
-                              "problemIndex": "A",
-                              "level": 1
-                            }"""
-                    ),
-                    @ExampleObject(
-                        name = "Recent problem (statement provided)",
-                        summary = "Post-training-cutoff contest — paste the statement",
-                        value = """
-                            {
-                              "contestId": 2210,
-                              "problemIndex": "C1",
-                              "level": 2,
-                              "problemStatement": "Given n integers a[1..n] and upper bounds b[1..n], you may replace a[i] with any integer in [1, b[i]]. Maximize the number of elements you change such that the GCD of adjacent pairs matches specific conditions. [paste full statement here]"
-                            }"""
-                    )
-                }
+                examples = @ExampleObject(
+                    name = "Hint request",
+                    summary = "All you need: contestId, problemIndex, and level",
+                    value = """
+                        {
+                          "contestId": 2210,
+                          "problemIndex": "C1",
+                          "level": 2
+                        }"""
+                )
             )
         ),
         responses = {

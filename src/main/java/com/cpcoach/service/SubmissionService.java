@@ -73,19 +73,15 @@ public class SubmissionService {
             return toResponse(cached.get(), true);
         }
 
-        // 5. Call Claude — prefer manual override, fall back to auto-fetched statement
-        String statementToUse = (request.getProblemStatement() != null
-                && !request.getProblemStatement().isBlank())
-                ? request.getProblemStatement()
-                : problem.getStatement();   // auto-fetched by ProblemService; may be null
-
+        // 5. Call Claude — statement is auto-fetched by ProblemService and cached
+        //    on the Problem entity (may be null if scrape failed).
         String rawJson = claudeClient.analyzeSubmission(
                 problem,
                 request.getSourceCode(),
                 request.getLanguage(),
                 request.getVerdict(),
                 request.getFailingTest(),
-                statementToUse);
+                problem.getStatement());
 
         // 6. Parse — fail loudly before touching the DB
         ParsedAnalysis parsed = parseAnalysis(rawJson);
