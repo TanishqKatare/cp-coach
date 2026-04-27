@@ -29,9 +29,9 @@ public class ClaudeClient {
 
     private static final Logger log = LoggerFactory.getLogger(ClaudeClient.class);
 
-    private static final Model MODEL      = Model.CLAUDE_SONNET_4_6;
-    private static final long  HINT_TOKENS = 500L;
-    private static final long  ANALYSIS_TOKENS = 800L;
+    private static final Model MODEL           = Model.CLAUDE_SONNET_4_6;
+    private static final long  HINT_TOKENS     = 1024L;
+    private static final long  ANALYSIS_TOKENS = 1024L;
 
     private final AnthropicClient anthropicClient;
 
