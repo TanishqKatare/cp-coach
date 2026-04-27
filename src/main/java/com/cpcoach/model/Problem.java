@@ -53,6 +53,14 @@ public class Problem {
     @Column
     private Integer rating;
 
+    /**
+     * Full problem statement scraped from the Codeforces problem page.
+     * Populated on first fetch; null for problems cached before this feature
+     * was added (ProblemService backfills it transparently on the next request).
+     */
+    @Column(columnDefinition = "TEXT")
+    private String statement;
+
     @ElementCollection
     @CollectionTable(
         name = "problem_tags",

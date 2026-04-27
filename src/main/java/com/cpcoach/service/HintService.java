@@ -25,11 +25,16 @@ public class HintService {
      * Main entry point.  Flow:
      *   1. Map the 1/2/3 level number to a HintLevel enum (throws on bad input).
      *   2. Load problem from DB cache via ProblemService; falls back to CF API.
-     *   3. Return cached hint if one exists at this level — UNLESS a problem
-     *      statement was provided, in which case bypass cache so the statement
-     *      is actually used (a cached hint generated without the statement would
-     *      be stale/generic).
-     *   4. Otherwise call Claude, persist the result, return it.
+     *      ProblemService also auto-fetches and caches the problem statement.
+     *   3. Resolve the statement to pass to Claude:
+     *      - Request's problemStatement field if provided (manual override).
+     *      - Otherwise problem.getStatement() (auto-fetched from Codeforces).
+     *      - Falls back to null if neither is available (Claude admits uncertainty).
+     *   4. Return cached hint if one exists at this level — UNLESS the caller
+     *      supplied a manual override (bypass so the override is actually used).
+     *      Auto-fetched statements are part of the problem entity and don't
+     *      change, so cached hints remain valid when that's the source.
+     *   5. Otherwise call Claude, persist the result, return it.
      */
     @Transactional
     public HintDto getHint(HintRequest request) {
@@ -37,17 +42,24 @@ public class HintService {
         Problem   problem = problemService.getOrFetch(
                 request.getContestId(), request.getProblemIndex().toUpperCase());
 
-        boolean hasStatement = request.getProblemStatement() != null
+        // Manual override takes priority over the auto-fetched statement
+        boolean hasManualOverride = request.getProblemStatement() != null
                 && !request.getProblemStatement().isBlank();
 
-        if (!hasStatement) {
+        String statementToUse = hasManualOverride
+                ? request.getProblemStatement()
+                : problem.getStatement();   // may be null — prompts handle that gracefully
+
+        // Skip cache only when the caller supplied a manual override
+        // (auto-fetched statements are stable, so cached hints stay valid)
+        if (!hasManualOverride) {
             Optional<Hint> cached = hintRepository.findByProblemIdAndLevel(problem.getId(), level);
             if (cached.isPresent()) {
                 return toDto(cached.get(), true);
             }
         }
 
-        String content = claudeClient.generateHint(problem, level, request.getProblemStatement());
+        String content = claudeClient.generateHint(problem, level, statementToUse);
 
         Hint hint = Hint.builder()
                 .problem(problem)

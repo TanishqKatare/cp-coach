@@ -16,4 +16,14 @@ public interface HintRepository extends JpaRepository<Hint, Long> {
      * should then invoke Claude and persist the result.
      */
     Optional<Hint> findByProblemIdAndLevel(Long problemId, HintLevel level);
+
+    /** Count cached hints for a problem (used before deletion for logging). */
+    long countByProblemId(Long problemId);
+
+    /**
+     * Delete all cached hints for a problem.
+     * Called when a problem's statement is backfilled so that stale hints
+     * (generated without the statement) are not served from cache.
+     */
+    void deleteByProblemId(Long problemId);
 }
