@@ -40,4 +40,13 @@ public class AnalyzeSubmissionRequest {
      */
     @Size(max = 4096, message = "failingTest must not exceed 4096 characters")
     private String failingTest;
+
+    /**
+     * The full problem statement, copied from the Codeforces problem page.
+     * Optional but strongly recommended for recent contests (post Claude training
+     * cutoff) — without it, root-cause analysis may be generic or reflect
+     * uncertainty about what the problem actually asks.
+     */
+    @Size(max = 8192, message = "problemStatement must not exceed 8192 characters")
+    private String problemStatement;
 }

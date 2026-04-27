@@ -15,11 +15,11 @@ import org.slf4j.LoggerFactory;
  *   - Output must be ONLY a JSON object — no prose preamble, no markdown fences.
  *     If Claude adds fences anyway, stripFences() removes them and logs a WARN
  *     so we know to strengthen the prompt rather than silently rely on stripping.
+ *   - problemStatement is optional but strongly recommended for recent contests.
+ *     When absent, Claude is instructed to note its uncertainty rather than
+ *     hallucinate what the problem asks.
  *
- * Note on temperature: the Anthropic SDK deprecated temperature for all models
- * after Claude Opus 4.6. We achieve consistent structured output purely through
- * prompt design (explicit schema + strong "ONLY JSON" instruction) rather than
- * sampling parameters.
+ * Note on temperature: deprecated for all models after Claude Opus 4.6.
  */
 public final class AnalysisPrompts {
 
@@ -46,13 +46,17 @@ public final class AnalysisPrompts {
     /**
      * Build the user-turn prompt. All context Claude needs is embedded inline.
      *
-     * @param failingTest optional — pass null or blank to omit
+     * @param failingTest      optional — pass null or blank to omit
+     * @param problemStatement optional — full problem text; strongly recommended
+     *                         for recent contests Claude may not know
      */
     public static String build(Problem problem,
                                String sourceCode,
                                Language language,
                                Verdict verdict,
-                               String failingTest) {
+                               String failingTest,
+                               String problemStatement) {
+
         String failingTestSection = (failingTest != null && !failingTest.isBlank())
                 ? "\nFAILING TEST INPUT:\n" + failingTest.strip() + "\n"
                 : "\nFAILING TEST INPUT: not provided\n";
@@ -73,7 +77,7 @@ public final class AnalysisPrompts {
                   Contest : %d, Problem %s
                   Rating  : %s
                   Tags    : %s
-
+                %s
                 SUBMISSION
                   Language : %s
                   Verdict  : %s
@@ -99,6 +103,7 @@ public final class AnalysisPrompts {
                 problem.getProblemIndex(),
                 ratingDisplay,
                 tagsDisplay,
+                statementSection(problemStatement),
                 language.name(),
                 verdictLabel(verdict),
                 failingTestSection,
@@ -112,9 +117,7 @@ public final class AnalysisPrompts {
 
     /**
      * Strip markdown code fences if Claude added them despite instructions.
-     *
-     * Logs a WARN whenever stripping fires — if this appears often in logs it's
-     * a signal to strengthen the system prompt rather than rely on this fallback.
+     * Logs a WARN on every trigger — frequent hits mean the prompt needs strengthening.
      */
     public static String stripFences(String raw) {
         String trimmed = raw.strip();
@@ -124,11 +127,9 @@ public final class AnalysisPrompts {
                     : trimmed;
             log.warn("Claude wrapped analysis JSON in markdown fences — stripping. " +
                      "Consider strengthening the prompt. Raw (truncated): {}", preview);
-            // Drop opening fence (```json or just ```)
             int firstNewline = trimmed.indexOf('\n');
-            if (firstNewline < 0) return trimmed;           // malformed — return as-is
+            if (firstNewline < 0) return trimmed;
             trimmed = trimmed.substring(firstNewline + 1).strip();
-            // Drop closing fence
             if (trimmed.endsWith("```")) {
                 trimmed = trimmed.substring(0, trimmed.lastIndexOf("```")).strip();
             }
@@ -138,14 +139,31 @@ public final class AnalysisPrompts {
 
     // -------------------------------------------------------------------------
 
+    /**
+     * Builds the PROBLEM STATEMENT block spliced into the prompt.
+     * Same logic as Prompts.statementSection — Claude is told to admit uncertainty
+     * rather than hallucinate the problem task when the statement is absent.
+     */
+    static String statementSection(String problemStatement) {
+        if (problemStatement != null && !problemStatement.isBlank()) {
+            return "\nPROBLEM STATEMENT:\n" + problemStatement.strip() + "\n";
+        }
+        return """
+
+                (Problem statement not provided. If this problem is in your training data, \
+                use what you know. If not, reflect that uncertainty in your rootCause and \
+                set "confidence": "LOW" rather than guessing what the problem asks.)
+                """;
+    }
+
     private static String verdictLabel(Verdict verdict) {
         return switch (verdict) {
             case WRONG_ANSWER       -> "Wrong Answer";
-            case TIME_LIMIT        -> "Time Limit Exceeded";
-            case MEMORY_LIMIT      -> "Memory Limit Exceeded";
-            case RUNTIME_ERROR     -> "Runtime Error";
-            case COMPILATION_ERROR -> "Compilation Error";
-            case OTHER             -> "Other";
+            case TIME_LIMIT         -> "Time Limit Exceeded";
+            case MEMORY_LIMIT       -> "Memory Limit Exceeded";
+            case RUNTIME_ERROR      -> "Runtime Error";
+            case COMPILATION_ERROR  -> "Compilation Error";
+            case OTHER              -> "Other";
         };
     }
 }

@@ -79,7 +79,8 @@ public class SubmissionService {
                 request.getSourceCode(),
                 request.getLanguage(),
                 request.getVerdict(),
-                request.getFailingTest());
+                request.getFailingTest(),
+                request.getProblemStatement());
 
         // 6. Parse — fail loudly before touching the DB
         ParsedAnalysis parsed = parseAnalysis(rawJson);

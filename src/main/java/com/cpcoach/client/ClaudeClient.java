@@ -46,14 +46,16 @@ public class ClaudeClient {
     /**
      * Generate a coaching hint for a problem at the given level.
      *
+     * @param problemStatement optional — null/blank means "not provided";
+     *                         required for recent contests not in Claude's training data
      * @throws AnthropicApiException if the API call fails or returns no text
      */
-    public String generateHint(Problem problem, HintLevel level) {
+    public String generateHint(Problem problem, HintLevel level, String problemStatement) {
         MessageCreateParams params = MessageCreateParams.builder()
                 .model(MODEL)
                 .maxTokens(HINT_TOKENS)
                 .system(Prompts.SYSTEM)
-                .addUserMessage(Prompts.build(problem, level))
+                .addUserMessage(Prompts.build(problem, level, problemStatement))
                 .build();
 
         return callAndExtract(params, "hint level=" + level);
@@ -67,19 +69,22 @@ public class ClaudeClient {
      * Analyse a failed submission and return a raw JSON string matching
      * the AnalysisPrompts schema.
      *
-     * @param failingTest optional — may be null or blank
+     * @param failingTest      optional — may be null or blank
+     * @param problemStatement optional — null/blank means "not provided"
      * @throws AnthropicApiException if the API call fails or returns no text
      */
     public String analyzeSubmission(Problem problem,
                                     String sourceCode,
                                     Language language,
                                     Verdict verdict,
-                                    String failingTest) {
+                                    String failingTest,
+                                    String problemStatement) {
         MessageCreateParams params = MessageCreateParams.builder()
                 .model(MODEL)
                 .maxTokens(ANALYSIS_TOKENS)
                 .system(AnalysisPrompts.SYSTEM)
-                .addUserMessage(AnalysisPrompts.build(problem, sourceCode, language, verdict, failingTest))
+                .addUserMessage(AnalysisPrompts.build(
+                        problem, sourceCode, language, verdict, failingTest, problemStatement))
                 .build();
 
         // stripFences handles the rare case where Claude wraps JSON in ``` despite

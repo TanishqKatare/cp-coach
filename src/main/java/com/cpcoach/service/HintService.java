@@ -2,6 +2,7 @@ package com.cpcoach.service;
 
 import com.cpcoach.client.ClaudeClient;
 import com.cpcoach.dto.HintDto;
+import com.cpcoach.dto.HintRequest;
 import com.cpcoach.model.Hint;
 import com.cpcoach.model.HintLevel;
 import com.cpcoach.model.Problem;
@@ -24,20 +25,29 @@ public class HintService {
      * Main entry point.  Flow:
      *   1. Map the 1/2/3 level number to a HintLevel enum (throws on bad input).
      *   2. Load problem from DB cache via ProblemService; falls back to CF API.
-     *   3. Return cached hint if one exists at this level.
+     *   3. Return cached hint if one exists at this level — UNLESS a problem
+     *      statement was provided, in which case bypass cache so the statement
+     *      is actually used (a cached hint generated without the statement would
+     *      be stale/generic).
      *   4. Otherwise call Claude, persist the result, return it.
      */
     @Transactional
-    public HintDto getHint(int contestId, String problemIndex, int levelNumber) {
-        HintLevel level   = levelFromInt(levelNumber);
-        Problem   problem = problemService.getOrFetch(contestId, problemIndex.toUpperCase());
+    public HintDto getHint(HintRequest request) {
+        HintLevel level   = levelFromInt(request.getLevel());
+        Problem   problem = problemService.getOrFetch(
+                request.getContestId(), request.getProblemIndex().toUpperCase());
 
-        Optional<Hint> cached = hintRepository.findByProblemIdAndLevel(problem.getId(), level);
-        if (cached.isPresent()) {
-            return toDto(cached.get(), true);
+        boolean hasStatement = request.getProblemStatement() != null
+                && !request.getProblemStatement().isBlank();
+
+        if (!hasStatement) {
+            Optional<Hint> cached = hintRepository.findByProblemIdAndLevel(problem.getId(), level);
+            if (cached.isPresent()) {
+                return toDto(cached.get(), true);
+            }
         }
 
-        String content = claudeClient.generateHint(problem, level);
+        String content = claudeClient.generateHint(problem, level, request.getProblemStatement());
 
         Hint hint = Hint.builder()
                 .problem(problem)
