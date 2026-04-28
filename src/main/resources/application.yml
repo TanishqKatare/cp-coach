@@ -27,6 +27,14 @@ spring:
 anthropic:
   api-key: ${ANTHROPIC_API_KEY}
 
+jwt:
+  # Loaded from environment — startup fails immediately if missing or < 32 bytes.
+  # Set with: $env:JWT_SECRET = "your-secret-here"
+  secret: ${JWT_SECRET}
+  # Token lifetime in milliseconds. Default: 24 hours.
+  expiration: 86400000
+  issuer: cp-coach
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
