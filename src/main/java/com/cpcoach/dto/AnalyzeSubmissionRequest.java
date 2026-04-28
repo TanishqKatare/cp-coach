@@ -33,14 +33,12 @@ public class AnalyzeSubmissionRequest {
     private String sourceCode;
 
     @NotNull(message = "language must not be null (JAVA, CPP, PYTHON, OTHER)")
-    @Schema(description = "Submission language", allowableValues = {"JAVA", "CPP", "PYTHON", "OTHER"})
+    @Schema(description = "Submission language")
     private Language language;
 
     @NotNull(message = "verdict must not be null " +
              "(WRONG_ANSWER, TIME_LIMIT, MEMORY_LIMIT, RUNTIME_ERROR, COMPILATION_ERROR, OTHER)")
-    @Schema(description = "Verdict received on Codeforces",
-            allowableValues = {"WRONG_ANSWER", "TIME_LIMIT", "MEMORY_LIMIT",
-                               "RUNTIME_ERROR", "COMPILATION_ERROR", "OTHER"})
+    @Schema(description = "Verdict received on Codeforces")
     private Verdict verdict;
 
     /**
