@@ -2,6 +2,8 @@ package com.cpcoach.repository;
 
 import com.cpcoach.model.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -23,4 +25,24 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByUsernameIgnoreCase(String username);
 
     boolean existsByCodeforcesHandle(String handle);
+
+    /**
+     * Count distinct problems the user has touched across BOTH hints and submissions.
+     * A problem the user requested a hint for AND submitted a failed solution to is
+     * counted once. Native query — JPQL doesn't support UNION in standard form.
+     */
+    @Query(value = """
+            SELECT COUNT(DISTINCT problem_id) FROM (
+                SELECT h.problem_id
+                FROM hints h
+                JOIN user_hint_accesses uha ON h.id = uha.hint_id
+                WHERE uha.user_id = :userId
+                UNION
+                SELECT s.problem_id
+                FROM submissions s
+                JOIN user_submission_accesses usa ON s.id = usa.submission_id
+                WHERE usa.user_id = :userId
+            ) AS combined
+            """, nativeQuery = true)
+    long countDistinctProblemsAttemptedByUserId(@Param("userId") Long userId);
 }
