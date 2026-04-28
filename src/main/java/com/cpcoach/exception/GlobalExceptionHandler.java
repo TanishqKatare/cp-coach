@@ -4,6 +4,8 @@ import com.cpcoach.dto.ErrorDto;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -104,6 +106,45 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(UnsupportedLanguageException.class)
     public ResponseEntity<ErrorDto> handleUnsupportedLanguage(UnsupportedLanguageException ex) {
         return build(HttpStatus.BAD_REQUEST, "Unsupported Language", ex.getMessage());
+    }
+
+    // -------------------------------------------------------------------------
+    // Weekend 3 handlers — auth and Codeforces user verification
+    // -------------------------------------------------------------------------
+
+    /** 409 — registration with a username already in use. */
+    @ExceptionHandler(UsernameTakenException.class)
+    public ResponseEntity<ErrorDto> handleUsernameTaken(UsernameTakenException ex) {
+        return build(HttpStatus.CONFLICT, "Username Taken", ex.getMessage());
+    }
+
+    /** 409 — CF handle already linked to another account. */
+    @ExceptionHandler(CodeforcesHandleTakenException.class)
+    public ResponseEntity<ErrorDto> handleCfHandleTaken(CodeforcesHandleTakenException ex) {
+        return build(HttpStatus.CONFLICT, "Codeforces Handle Taken", ex.getMessage());
+    }
+
+    /** 400 — CF API confirmed the handle does not exist. */
+    @ExceptionHandler(InvalidCodeforcesHandleException.class)
+    public ResponseEntity<ErrorDto> handleInvalidCfHandle(InvalidCodeforcesHandleException ex) {
+        return build(HttpStatus.BAD_REQUEST, "Invalid Codeforces Handle", ex.getMessage());
+    }
+
+    /** 502 — CF itself is unreachable or returned an unexpected response. */
+    @ExceptionHandler(CodeforcesApiException.class)
+    public ResponseEntity<ErrorDto> handleCfApiError(CodeforcesApiException ex) {
+        return build(HttpStatus.BAD_GATEWAY, "Codeforces API Error", ex.getMessage());
+    }
+
+    /**
+     * 401 — login failed because of wrong username or password.
+     * Note: we deliberately collapse "no such user" and "wrong password" into
+     * the same response so callers can't probe which usernames exist.
+     */
+    @ExceptionHandler({BadCredentialsException.class, UsernameNotFoundException.class})
+    public ResponseEntity<ErrorDto> handleBadCredentials(Exception ex) {
+        return build(HttpStatus.UNAUTHORIZED, "Authentication Failed",
+                "Invalid username or password");
     }
 
     /** 500 — catch-all for anything unexpected */

@@ -1,5 +1,6 @@
 package com.cpcoach.client;
 
+import com.cpcoach.exception.CodeforcesApiException;
 import com.cpcoach.exception.ProblemNotFoundException;
 import com.cpcoach.model.Language;
 import com.cpcoach.model.Problem;
@@ -11,6 +12,7 @@ import org.jsoup.select.Elements;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -90,6 +92,41 @@ public class CodeforcesClient {
                         .tags(dto.getTags() != null ? dto.getTags() : List.of())
                         .build())
                 .orElseThrow(() -> new ProblemNotFoundException(contestId, problemIndex));
+    }
+
+    // -------------------------------------------------------------------------
+    // CF handle verification
+    // -------------------------------------------------------------------------
+
+    /**
+     * Check whether a Codeforces user with this handle exists, by hitting
+     * {@code /api/user.info?handles=...}.
+     *
+     * Three possible outcomes:
+     *   - 2xx with status=OK     → true  (handle exists)
+     *   - 4xx (typically 400)    → false (CF says handle not found)
+     *   - 5xx or I/O error       → CodeforcesApiException (CF itself is down)
+     *
+     * Distinguishing "doesn't exist" from "CF is unreachable" matters because
+     * the first is the user's fault (400) and the second is ours / CF's (502).
+     */
+    public boolean verifyHandleExists(String handle) {
+        try {
+            CfStatusResponse response = restClient.get()
+                    .uri("/user.info?handles={h}", handle)
+                    .retrieve()
+                    .body(CfStatusResponse.class);
+            return response != null && "OK".equals(response.getStatus());
+        } catch (HttpClientErrorException e) {
+            // CF returns 400 when the handle doesn't exist — not an error,
+            // just a definitive "no".
+            log.debug("CF returned 4xx for handle '{}': {}", handle, e.getStatusCode());
+            return false;
+        } catch (RestClientException e) {
+            // 5xx, timeout, DNS failure, etc. — CF itself is the problem.
+            throw new CodeforcesApiException(
+                    "Codeforces API is unavailable: " + e.getMessage(), e);
+        }
     }
 
     // -------------------------------------------------------------------------
