@@ -22,13 +22,12 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *
  * Public paths (no token required):
  *   /api/v1/auth/**          — register, login
- *   /api/v1/hints/**         — public until Stage 4 wires user attribution
- *   /api/v1/submissions/**   — public until Stage 4 wires user attribution
  *   /swagger-ui/**           — Swagger UI assets
  *   /swagger-ui.html         — Swagger redirect
  *   /v3/api-docs/**          — OpenAPI spec
  *
- * Everything else under /api/v1/** requires a valid Bearer token.
+ * Everything else under /api/v1/** requires a valid Bearer token —
+ * hints and submissions included as of Stage 4.
  *
  * 401 responses are returned as plain HTTP 401 (no redirect, no WWW-Authenticate
  * challenge) so the API behaves consistently for all clients.
@@ -55,11 +54,7 @@ public class SecurityConfig {
                     "/swagger-ui/**",
                     "/swagger-ui.html",
                     "/v3/api-docs/**").permitAll()
-                // Hints + submissions — public until Stage 4 locks them down
-                .requestMatchers(
-                    "/api/v1/hints/**",
-                    "/api/v1/submissions/**").permitAll()
-                // Everything else requires authentication
+                // Everything else (hints, submissions, /me, history) requires authentication
                 .anyRequest().authenticated()
             )
             // Return 401 JSON-friendly (no redirect, no HTML challenge)

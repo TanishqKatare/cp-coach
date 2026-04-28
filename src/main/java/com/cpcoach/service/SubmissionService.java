@@ -9,7 +9,11 @@ import com.cpcoach.model.BugCategory;
 import com.cpcoach.model.Problem;
 import com.cpcoach.model.ReferenceSolution;
 import com.cpcoach.model.Submission;
+import com.cpcoach.model.User;
+import com.cpcoach.model.UserSubmissionAccess;
 import com.cpcoach.repository.SubmissionRepository;
+import com.cpcoach.repository.UserSubmissionAccessRepository;
+import com.cpcoach.security.SecurityUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -31,53 +35,62 @@ public class SubmissionService {
     /** 10 KB — enforced in bytes to account for multi-byte characters. */
     static final int MAX_SOURCE_BYTES = 10 * 1024;
 
-    private final SubmissionRepository       submissionRepository;
-    private final ProblemService             problemService;
-    private final ReferenceMaterialsService  referenceMaterialsService;
-    private final ClaudeClient               claudeClient;
-    private final ObjectMapper               objectMapper;
+    private final SubmissionRepository           submissionRepository;
+    private final UserSubmissionAccessRepository userSubmissionAccessRepository;
+    private final ProblemService                 problemService;
+    private final ReferenceMaterialsService      referenceMaterialsService;
+    private final ClaudeClient                   claudeClient;
+    private final ObjectMapper                   objectMapper;
+    private final SecurityUtils                  securityUtils;
 
     /**
-     * Analyse a failed submission.  Full flow:
+     * Analyse a failed submission. Full flow:
      *
-     *   1. Size check — throw SourceTooLargeException (413) if over 10 KB.
-     *   2. Normalise source and compute SHA-256 for dedup.
-     *   3. Resolve Problem via ProblemService (DB cache → CF API fallback).
-     *   4. Dedup lookup by (sourceHash, problemId, verdict) — return cached
-     *      analysis instantly if found, no Claude call.
-     *   5. Fetch editorial + accepted reference solutions (lazy, cached).
-     *   6. Call Claude with full context; receive raw JSON.
-     *   7. Parse JSON — throw AnalysisParseException (502) on malformed output
-     *      rather than persisting garbage.
-     *   8. Persist Submission row and return the response.
+     *   1. Resolve the authenticated user (endpoint requires auth — Stage 4).
+     *   2. Size check — throw SourceTooLargeException (413) if over 10 KB.
+     *   3. Normalise source and compute SHA-256 for dedup.
+     *   4. Resolve Problem via ProblemService (DB cache → CF API fallback).
+     *   5. Dedup lookup by (sourceHash, problemId, verdict).
+     *      - HIT  → record UserSubmissionAccess for the calling user, return cached.
+     *      - MISS → continue.
+     *   6. Fetch editorial + accepted reference solutions (lazy, cached).
+     *   7. Call Claude with full context; receive raw JSON.
+     *   8. Parse JSON — throw AnalysisParseException (502) on malformed output.
+     *   9. Persist Submission row + UserSubmissionAccess in same transaction.
      */
     @Transactional
     public SubmissionAnalysisResponse analyzeSubmission(AnalyzeSubmissionRequest request) {
 
-        // 1. Size check (before any network calls)
+        // 1. Authenticated user
+        User user = securityUtils.getCurrentUser()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Submission analysis requires authentication but no user was found in security context"));
+
+        // 2. Size check (before any network calls)
         byte[] sourceBytes = request.getSourceCode().getBytes(StandardCharsets.UTF_8);
         if (sourceBytes.length > MAX_SOURCE_BYTES) {
             throw new SourceTooLargeException(sourceBytes.length);
         }
 
-        // 2. Normalise + hash
+        // 3. Normalise + hash
         String normalised = normalise(request.getSourceCode());
         String sourceHash = sha256(normalised);
 
-        // 3. Resolve problem
+        // 4. Resolve problem
         Problem problem = problemService.getOrFetch(
                 request.getContestId(),
                 request.getProblemIndex().toUpperCase());
 
-        // 4. Dedup cache lookup
-        Optional<Submission> cached = submissionRepository
+        // 5. Dedup cache lookup
+        Optional<Submission> cachedSubmission = submissionRepository
                 .findBySourceHashAndProblemIdAndVerdict(
                         sourceHash, problem.getId(), request.getVerdict());
-        if (cached.isPresent()) {
-            return toResponse(cached.get(), true);
+        if (cachedSubmission.isPresent()) {
+            recordAccess(user, cachedSubmission.get());
+            return toResponse(cachedSubmission.get(), true);
         }
 
-        // 5. Fetch editorial + accepted reference solutions (lazy, cached per problem/language).
+        // 6. Fetch editorial + accepted reference solutions (lazy, cached per problem/language).
         //    Both are best-effort — null/empty is fine, Claude degrades gracefully.
         String editorial = referenceMaterialsService.getOrFetchEditorial(problem);
 
@@ -87,7 +100,7 @@ public class SubmissionService {
                 .map(ReferenceSolution::getSourceCode)
                 .toList();
 
-        // 6. Call Claude with full context.
+        // 7. Call Claude with full context.
         String rawJson = claudeClient.analyzeSubmission(
                 problem,
                 request.getSourceCode(),
@@ -98,11 +111,11 @@ public class SubmissionService {
                 editorial,
                 referenceSources);
 
-        // 7. Parse — fail loudly before touching the DB
+        // 8. Parse — fail loudly before touching the DB
         ParsedAnalysis parsed = parseAnalysis(rawJson);
 
-        // 8. Persist and return
-        Submission submission = Submission.builder()
+        // 9. Persist Submission + UserSubmissionAccess in the same transaction
+        Submission saved = submissionRepository.save(Submission.builder()
                 .problem(problem)
                 .sourceCode(request.getSourceCode())
                 .language(request.getLanguage())
@@ -110,9 +123,18 @@ public class SubmissionService {
                 .sourceHash(sourceHash)
                 .analysis(rawJson)
                 .bugCategory(toBugCategory(parsed.bugCategory()))
-                .build();
+                .build());
 
-        return toResponse(submissionRepository.save(submission), false);
+        recordAccess(user, saved);
+        return toResponse(saved, false);
+    }
+
+    /** Persist a row in user_submission_accesses for the (user, submission) pair. */
+    private void recordAccess(User user, Submission submission) {
+        userSubmissionAccessRepository.save(UserSubmissionAccess.builder()
+                .user(user)
+                .submission(submission)
+                .build());
     }
 
     // -------------------------------------------------------------------------

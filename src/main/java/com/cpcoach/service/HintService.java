@@ -6,7 +6,11 @@ import com.cpcoach.dto.HintRequest;
 import com.cpcoach.model.Hint;
 import com.cpcoach.model.HintLevel;
 import com.cpcoach.model.Problem;
+import com.cpcoach.model.User;
+import com.cpcoach.model.UserHintAccess;
 import com.cpcoach.repository.HintRepository;
+import com.cpcoach.repository.UserHintAccessRepository;
+import com.cpcoach.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,43 +21,61 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class HintService {
 
-    private final ProblemService problemService;
-    private final HintRepository hintRepository;
-    private final ClaudeClient   claudeClient;
+    private final ProblemService             problemService;
+    private final HintRepository             hintRepository;
+    private final UserHintAccessRepository   userHintAccessRepository;
+    private final ClaudeClient               claudeClient;
+    private final SecurityUtils              securityUtils;
 
     /**
-     * Main entry point.  Flow:
-     *   1. Map the 1/2/3 level number to a HintLevel enum (throws on bad input).
-     *   2. Load problem from DB cache via ProblemService; falls back to CF API.
-     *      ProblemService also auto-fetches and caches the problem statement
-     *      from the public Codeforces problem page.
-     *   3. Return cached hint if one exists at this level.
-     *   4. Otherwise call Claude with the cached problem statement, persist
-     *      the result, return it.
+     * Main entry point. Flow:
+     *   1. Resolve the authenticated user (endpoint requires auth — Stage 4).
+     *   2. Map level number to enum.
+     *   3. Load problem (DB cache → CF API fallback; statement is auto-fetched).
+     *   4. Cache lookup by (problem, level).
+     *      - HIT  → record UserHintAccess for the calling user, return DTO with cached=true.
+     *      - MISS → call Claude, save Hint, save UserHintAccess in the same transaction,
+     *               return DTO with cached=false.
+     *
+     * The Hint table remains shared across users (one row per problem+level);
+     * per-user history lives in UserHintAccess.
      */
     @Transactional
     public HintDto getHint(HintRequest request) {
+        User      user    = securityUtils.getCurrentUser()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Hint endpoint requires authentication but no user was found in security context"));
         HintLevel level   = levelFromInt(request.getLevel());
         Problem   problem = problemService.getOrFetch(
                 request.getContestId(), request.getProblemIndex().toUpperCase());
 
         Optional<Hint> cached = hintRepository.findByProblemIdAndLevel(problem.getId(), level);
         if (cached.isPresent()) {
+            recordAccess(user, cached.get());
             return toDto(cached.get(), true);
         }
 
         String content = claudeClient.generateHint(problem, level, problem.getStatement());
 
-        Hint hint = Hint.builder()
+        Hint hint = hintRepository.save(Hint.builder()
                 .problem(problem)
                 .level(level)
                 .content(content)
-                .build();
+                .build());
 
-        return toDto(hintRepository.save(hint), false);
+        recordAccess(user, hint);
+        return toDto(hint, false);
     }
 
     // -------------------------------------------------------------------------
+
+    /** Persist a row in user_hint_accesses for the (user, hint) pair. */
+    private void recordAccess(User user, Hint hint) {
+        userHintAccessRepository.save(UserHintAccess.builder()
+                .user(user)
+                .hint(hint)
+                .build());
+    }
 
     private static HintLevel levelFromInt(int level) {
         return switch (level) {
