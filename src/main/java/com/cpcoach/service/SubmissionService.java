@@ -7,6 +7,7 @@ import com.cpcoach.exception.AnalysisParseException;
 import com.cpcoach.exception.SourceTooLargeException;
 import com.cpcoach.model.BugCategory;
 import com.cpcoach.model.Problem;
+import com.cpcoach.model.ReferenceSolution;
 import com.cpcoach.model.Submission;
 import com.cpcoach.repository.SubmissionRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -19,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -29,10 +31,11 @@ public class SubmissionService {
     /** 10 KB — enforced in bytes to account for multi-byte characters. */
     static final int MAX_SOURCE_BYTES = 10 * 1024;
 
-    private final SubmissionRepository submissionRepository;
-    private final ProblemService       problemService;
-    private final ClaudeClient         claudeClient;
-    private final ObjectMapper         objectMapper;
+    private final SubmissionRepository       submissionRepository;
+    private final ProblemService             problemService;
+    private final ReferenceMaterialsService  referenceMaterialsService;
+    private final ClaudeClient               claudeClient;
+    private final ObjectMapper               objectMapper;
 
     /**
      * Analyse a failed submission.  Full flow:
@@ -42,10 +45,11 @@ public class SubmissionService {
      *   3. Resolve Problem via ProblemService (DB cache → CF API fallback).
      *   4. Dedup lookup by (sourceHash, problemId, verdict) — return cached
      *      analysis instantly if found, no Claude call.
-     *   5. Call Claude, receive raw JSON (fences already stripped in ClaudeClient).
-     *   6. Parse JSON — throw AnalysisParseException (502) on malformed output
+     *   5. Fetch editorial + accepted reference solutions (lazy, cached).
+     *   6. Call Claude with full context; receive raw JSON.
+     *   7. Parse JSON — throw AnalysisParseException (502) on malformed output
      *      rather than persisting garbage.
-     *   7. Persist Submission row and return the response.
+     *   8. Persist Submission row and return the response.
      */
     @Transactional
     public SubmissionAnalysisResponse analyzeSubmission(AnalyzeSubmissionRequest request) {
@@ -73,20 +77,31 @@ public class SubmissionService {
             return toResponse(cached.get(), true);
         }
 
-        // 5. Call Claude — statement is auto-fetched by ProblemService and cached
-        //    on the Problem entity (may be null if scrape failed).
+        // 5. Fetch editorial + accepted reference solutions (lazy, cached per problem/language).
+        //    Both are best-effort — null/empty is fine, Claude degrades gracefully.
+        String editorial = referenceMaterialsService.getOrFetchEditorial(problem);
+
+        List<String> referenceSources = referenceMaterialsService
+                .getOrFetchAcSolutions(problem, request.getLanguage())
+                .stream()
+                .map(ReferenceSolution::getSourceCode)
+                .toList();
+
+        // 6. Call Claude with full context.
         String rawJson = claudeClient.analyzeSubmission(
                 problem,
                 request.getSourceCode(),
                 request.getLanguage(),
                 request.getVerdict(),
                 request.getFailingTest(),
-                problem.getStatement());
+                problem.getStatement(),
+                editorial,
+                referenceSources);
 
-        // 6. Parse — fail loudly before touching the DB
+        // 7. Parse — fail loudly before touching the DB
         ParsedAnalysis parsed = parseAnalysis(rawJson);
 
-        // 7. Persist and return
+        // 8. Persist and return
         Submission submission = Submission.builder()
                 .problem(problem)
                 .sourceCode(request.getSourceCode())

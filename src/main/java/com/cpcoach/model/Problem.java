@@ -61,6 +61,15 @@ public class Problem {
     @Column(columnDefinition = "TEXT")
     private String statement;
 
+    /**
+     * Editorial / tutorial text scraped from the contest's editorial blog post.
+     * Populated lazily by ReferenceMaterialsService the first time this problem
+     * is used in submission analysis (hints don't use the editorial — it would
+     * just spoil the productive struggle).
+     */
+    @Column(columnDefinition = "TEXT")
+    private String editorial;
+
     @ElementCollection
     @CollectionTable(
         name = "problem_tags",

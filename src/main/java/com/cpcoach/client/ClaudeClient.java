@@ -10,6 +10,8 @@ import com.cpcoach.model.HintLevel;
 import com.cpcoach.model.Language;
 import com.cpcoach.model.Problem;
 import com.cpcoach.model.Verdict;
+
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -69,8 +71,10 @@ public class ClaudeClient {
      * Analyse a failed submission and return a raw JSON string matching
      * the AnalysisPrompts schema.
      *
-     * @param failingTest      optional — may be null or blank
-     * @param problemStatement optional — null/blank means "not provided"
+     * @param failingTest       optional — may be null or blank
+     * @param problemStatement  auto-fetched from CF; null if scrape failed
+     * @param editorial         auto-fetched from editorial blog; null if unavailable
+     * @param referenceSources  accepted submissions in the same language; may be empty
      * @throws AnthropicApiException if the API call fails or returns no text
      */
     public String analyzeSubmission(Problem problem,
@@ -78,13 +82,16 @@ public class ClaudeClient {
                                     Language language,
                                     Verdict verdict,
                                     String failingTest,
-                                    String problemStatement) {
+                                    String problemStatement,
+                                    String editorial,
+                                    List<String> referenceSources) {
         MessageCreateParams params = MessageCreateParams.builder()
                 .model(MODEL)
                 .maxTokens(ANALYSIS_TOKENS)
                 .system(AnalysisPrompts.SYSTEM)
                 .addUserMessage(AnalysisPrompts.build(
-                        problem, sourceCode, language, verdict, failingTest, problemStatement))
+                        problem, sourceCode, language, verdict,
+                        failingTest, problemStatement, editorial, referenceSources))
                 .build();
 
         // stripFences handles the rare case where Claude wraps JSON in ``` despite
