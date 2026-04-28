@@ -5,15 +5,15 @@ import com.cpcoach.dto.SubmissionAnalysisResponse;
 import com.cpcoach.service.SubmissionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -28,47 +28,30 @@ public class SubmissionController {
     /**
      * POST /api/v1/submissions/analyze
      *
-     * Accepts a failed Codeforces submission and returns a structured
-     * diagnosis: what the code tries to do, why it failed, and a coaching
-     * hint toward the fix (never the corrected code itself).
+     * Accepts multipart/form-data so Swagger UI renders each field as its own
+     * input box — paste source code directly into the sourceCode textarea without
+     * any JSON escaping. Enum fields render as dropdowns.
      *
      * Responses are cached by (sourceHash, problemId, verdict) — submitting
      * the same code + same verdict again returns instantly from DB.
      */
-    @PostMapping("/analyze")
+    @PostMapping(value = "/analyze", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(
         summary = "Analyse a failed submission",
         description = """
             Diagnoses a failed Codeforces submission and returns a structured \
-            coaching report. The report includes what the code is trying to do, \
-            why it fails for the given verdict, a hint toward the fix, and \
-            confidence/subtlety metadata.
+            coaching report: what the code is trying to do, why it fails for \
+            the given verdict, and a hint toward the fix (never corrected code).
+
+            The problem statement, editorial, and accepted reference solutions \
+            in the same language are fetched automatically from Codeforces and \
+            used as ground truth for the diagnosis.
 
             Results are cached: sending the same source code + verdict for the \
             same problem returns the stored analysis instantly without a new \
-            Claude API call (indicated by `cached: true` in the response).
+            Claude API call (`cached: true` in the response).
 
             Source code limit: 10 KB. Exceeding this returns 413.""",
-        requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
-            required = true,
-            content = @Content(
-                mediaType = "application/json",
-                schema = @Schema(implementation = AnalyzeSubmissionRequest.class),
-                examples = @ExampleObject(
-                    name = "Buggy remove-one-inversion check (WA)",
-                    summary = "Classic off-by-one on a sorting problem",
-                    value = """
-                        {
-                          "contestId": 1850,
-                          "problemIndex": "A",
-                          "language": "JAVA",
-                          "verdict": "WRONG_ANSWER",
-                          "failingTest": "1\\n3\\n3 1 2",
-                          "sourceCode": "import java.util.*;\\npublic class Main {\\n    public static void main(String[] args) {\\n        Scanner sc = new Scanner(System.in);\\n        int t = sc.nextInt();\\n        while (t-- > 0) {\\n            int n = sc.nextInt();\\n            int[] a = new int[n];\\n            for (int i = 0; i < n; i++) a[i] = sc.nextInt();\\n            int cnt = 0;\\n            for (int i = 0; i < n - 1; i++) {\\n                if (a[i] > a[i+1]) cnt++;\\n            }\\n            System.out.println(cnt <= 1 ? \\"YES\\" : \\"NO\\");\\n        }\\n    }\\n}"
-                        }"""
-                )
-            )
-        ),
         responses = {
             @ApiResponse(responseCode = "200",
                 description = "Analysis complete (fresh or from cache)",
@@ -80,7 +63,7 @@ public class SubmissionController {
         }
     )
     public ResponseEntity<SubmissionAnalysisResponse> analyze(
-            @Valid @RequestBody AnalyzeSubmissionRequest request) {
+            @Valid @ModelAttribute AnalyzeSubmissionRequest request) {
         return ResponseEntity.ok(submissionService.analyzeSubmission(request));
     }
 }
