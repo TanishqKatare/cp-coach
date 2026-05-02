@@ -4,6 +4,7 @@ import com.cpcoach.client.ClaudeClient;
 import com.cpcoach.dto.AnalyzeSubmissionRequest;
 import com.cpcoach.dto.SubmissionAnalysisResponse;
 import com.cpcoach.exception.AnalysisParseException;
+import com.cpcoach.exception.ProblemNotFoundException;
 import com.cpcoach.exception.SourceTooLargeException;
 import com.cpcoach.model.BugCategory;
 import com.cpcoach.model.Problem;
@@ -127,6 +128,31 @@ public class SubmissionService {
 
         recordAccess(user, saved);
         return toResponse(saved, false);
+    }
+
+    /**
+     * Fetch a single submission analysis by its ID for display in the history
+     * inline view.
+     *
+     * Security: returns 404 (not 403) if the submission doesn't exist OR if the
+     * authenticated user has no access record for it — same enumeration-safe
+     * pattern as HintService.getHintById.
+     *
+     * No new UserSubmissionAccess row is created — this is a read-only view.
+     */
+    @Transactional(readOnly = true)
+    public SubmissionAnalysisResponse getSubmissionById(Long id) {
+        User user = securityUtils.getCurrentUser()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Submission endpoint requires authentication but no user was found in security context"));
+
+        Submission submission = submissionRepository.findById(id)
+                .filter(s -> userSubmissionAccessRepository
+                        .existsByUserIdAndSubmissionId(user.getId(), s.getId()))
+                .orElseThrow(() -> new ProblemNotFoundException(
+                        "Submission " + id + " not found in your history"));
+
+        return toResponse(submission, true);    // always cached — prior request generated it
     }
 
     /** Persist a row in user_submission_accesses for the (user, submission) pair. */

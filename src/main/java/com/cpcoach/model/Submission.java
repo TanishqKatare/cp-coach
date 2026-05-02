@@ -68,6 +68,17 @@ public class Submission {
     @Column(name = "bug_category", nullable = false, length = 25)
     private BugCategory bugCategory;
 
+    /**
+     * How subtle the bug was, as assessed by Claude. Added in Weekend 4.
+     * Nullable — pre-existing rows start NULL and are backfilled by
+     * SubmissionBackfillService on the first startup after this column is added.
+     * Use SubtletyLevel.MODERATE as a fallback in any code that sorts by this
+     * and encounters a null (should be rare once backfill completes).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "subtlety_level", length = 10)
+    private SubtletyLevel subtletyLevel;
+
     @Column(name = "analyzed_at", nullable = false, updatable = false)
     private LocalDateTime analyzedAt;
 

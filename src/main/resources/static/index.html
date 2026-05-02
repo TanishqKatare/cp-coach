@@ -1,0 +1,1650 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CP Coach</title>
+
+  <!-- Tailwind CSS Play CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Inter (UI chrome) + Source Serif 4 (LLM prose) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,300;0,8..60,400;1,8..60,400&display=swap" rel="stylesheet" />
+
+  <!-- marked.js — markdown rendering for hint content (XSS: HTML escaping ON, default) -->
+  <script src="https://cdn.jsdelivr.net/npm/marked@9/marked.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans:  ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            serif: ['"Source Serif 4"', 'ui-serif', 'Georgia', 'serif'],
+          },
+          colors: {
+            accent: {
+              DEFAULT: '#818cf8', /* indigo-400 */
+              dim:     '#6366f1', /* indigo-500 — hover state */
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Base — everything inherits Inter unless .prose-serif overrides */
+    body { font-family: 'Inter', sans-serif; }
+
+    /* LLM-generated prose: hints, analysis, weekly summary */
+    .prose-serif {
+      font-family: 'Source Serif 4', serif;
+      line-height: 1.75;
+    }
+    .prose-serif p  { margin-bottom: 0.85em; }
+    .prose-serif p:last-child { margin-bottom: 0; }
+
+    /* marked.js output inside hint cards */
+    .hint-content h1,.hint-content h2,.hint-content h3 {
+      font-family: 'Inter', sans-serif;
+      font-weight: 600;
+      margin: 1.1em 0 0.4em;
+      color: #e2e8f0; /* slate-200 */
+    }
+    .hint-content h1 { font-size: 1.05rem; }
+    .hint-content h2 { font-size: 0.95rem; }
+    .hint-content h3 { font-size: 0.9rem; }
+    .hint-content code {
+      font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', monospace;
+      background: #1e293b; /* slate-800 */
+      color: #94a3b8;      /* slate-400 */
+      padding: 0.15em 0.35em;
+      border-radius: 3px;
+      font-size: 0.85em;
+    }
+    .hint-content pre {
+      background: #1e293b;
+      border: 1px solid #334155; /* slate-700 */
+      border-radius: 6px;
+      padding: 0.9em 1.1em;
+      overflow-x: auto;
+      margin: 0.8em 0;
+    }
+    .hint-content pre code {
+      background: none;
+      padding: 0;
+      font-size: 0.82rem;
+      color: #cbd5e1; /* slate-300 */
+    }
+    .hint-content ul, .hint-content ol {
+      margin: 0.5em 0 0.5em 1.4em;
+    }
+    .hint-content li { margin-bottom: 0.25em; }
+    .hint-content strong { color: #e2e8f0; }
+
+    /* Sidebar transition */
+    #sidebar { transition: transform 0.2s ease, width 0.2s ease; }
+
+    /* Mobile: sidebar overlays content rather than pushing it */
+    @media (max-width: 767px) {
+      #sidebar {
+        position: fixed;
+        top: 3rem;   /* h-12 header */
+        bottom: 0;
+        left: 0;
+        box-shadow: 6px 0 24px rgba(0, 0, 0, 0.5);
+      }
+    }
+
+    /* Scrollbar — minimal in dark context */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+
+    /* Spinner animation */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner {
+      display: inline-block;
+      width: 14px; height: 14px;
+      border: 2px solid rgba(255,255,255,0.25);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.65s linear infinite;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+
+    /* Toast slide-in */
+    @keyframes slideIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+    .toast-enter { animation: slideIn 0.18s ease forwards; }
+  </style>
+</head>
+
+<body class="bg-slate-900 text-slate-100 h-full antialiased">
+
+<!-- ═══════════════════════════════════════════════════════════════
+     AUTH SCREEN — shown when no JWT in localStorage
+═══════════════════════════════════════════════════════════════ -->
+<div id="auth-screen" class="hidden min-h-screen flex items-center justify-center px-4">
+  <div class="w-full max-w-sm">
+    <!-- Wordmark -->
+    <div class="mb-8 text-center">
+      <span class="text-xl font-semibold tracking-tight text-slate-100">CP Coach</span>
+      <p class="mt-1 text-sm text-slate-400">Competitive programming, coached.</p>
+    </div>
+
+    <!-- Session-expired banner (hidden by default) -->
+    <div id="auth-expired-banner"
+         class="hidden mb-4 px-3 py-2 rounded bg-amber-900/40 border border-amber-700/50 text-amber-300 text-sm">
+      Your session has expired. Please log in again.
+    </div>
+
+    <!-- Card -->
+    <div class="bg-slate-800 border border-slate-700 rounded-lg overflow-hidden">
+      <!-- Tabs -->
+      <div class="flex border-b border-slate-700">
+        <button id="tab-login"
+                class="auth-tab flex-1 py-3 text-sm font-medium text-slate-100 border-b-2 border-accent"
+                onclick="switchAuthTab('login')">
+          Login
+        </button>
+        <button id="tab-register"
+                class="auth-tab flex-1 py-3 text-sm font-medium text-slate-400 border-b-2 border-transparent hover:text-slate-200"
+                onclick="switchAuthTab('register')">
+          Register
+        </button>
+      </div>
+
+      <!-- Login form -->
+      <form id="login-form" class="p-6 space-y-4" onsubmit="handleLogin(event)">
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5">Username</label>
+          <input type="text" name="username" autocomplete="username" required
+                 class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-sm text-slate-100
+                        placeholder-slate-500 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5">Password</label>
+          <input type="password" name="password" autocomplete="current-password" required
+                 class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-sm text-slate-100
+                        placeholder-slate-500 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30" />
+        </div>
+        <p id="login-error" class="hidden text-xs text-red-400"></p>
+        <button type="submit" id="login-btn"
+                class="w-full bg-accent hover:bg-accent-dim text-white font-medium text-sm rounded px-4 py-2.5
+                       transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+          Log in
+        </button>
+      </form>
+
+      <!-- Register form (hidden by default) -->
+      <form id="register-form" class="hidden p-6 space-y-4" onsubmit="handleRegister(event)">
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5">Username
+            <span class="text-slate-500 font-normal">(3–30 chars, letters/digits/-/_)</span>
+          </label>
+          <input type="text" name="username" autocomplete="username" required
+                 minlength="3" maxlength="30"
+                 class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-sm text-slate-100
+                        placeholder-slate-500 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5">Password
+            <span class="text-slate-500 font-normal">(min 8 chars)</span>
+          </label>
+          <input type="password" name="password" autocomplete="new-password" required minlength="8"
+                 class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-sm text-slate-100
+                        placeholder-slate-500 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5">Codeforces handle
+            <span class="text-slate-500 font-normal">(optional — verified at registration)</span>
+          </label>
+          <input type="text" name="codeforcesHandle" autocomplete="off"
+                 class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-sm text-slate-100
+                        placeholder-slate-500 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30"
+                 placeholder="e.g. tourist" />
+        </div>
+        <p id="register-error" class="hidden text-xs text-red-400"></p>
+        <button type="submit" id="register-btn"
+                class="w-full bg-accent hover:bg-accent-dim text-white font-medium text-sm rounded px-4 py-2.5
+                       transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+          Create account
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════
+     APP SHELL — shown when authenticated
+═══════════════════════════════════════════════════════════════ -->
+<div id="app-shell" class="hidden h-screen flex flex-col">
+
+  <!-- Top navigation -->
+  <header class="flex-none flex items-center justify-between h-12 px-4 bg-slate-900 border-b border-slate-800 z-20">
+    <div class="flex items-center gap-3">
+      <!-- Hamburger (mobile / collapsed) -->
+      <button id="sidebar-toggle"
+              class="text-slate-400 hover:text-slate-100 transition-colors p-1 -ml-1 rounded"
+              onclick="toggleSidebar()" aria-label="Toggle sidebar">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
+        </svg>
+      </button>
+      <span class="text-sm font-semibold tracking-tight text-slate-100">CP Coach</span>
+    </div>
+    <div class="flex items-center gap-3">
+      <span id="nav-username" class="text-xs text-slate-400"></span>
+      <button onclick="handleLogout()"
+              class="text-xs text-slate-400 hover:text-slate-100 transition-colors">
+        Logout
+      </button>
+    </div>
+  </header>
+
+  <!-- Body: sidebar + content -->
+  <div class="flex-1 flex overflow-hidden">
+
+    <!-- Sidebar -->
+    <nav id="sidebar"
+         class="flex-none w-52 bg-slate-900 border-r border-slate-800 flex flex-col pt-3 pb-6 overflow-y-auto z-10">
+      <div class="px-3 space-y-0.5">
+        <p class="px-2 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500">Practice</p>
+        <button class="nav-link w-full text-left" data-section="hints" onclick="navigateTo('hints')">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636-.707.707M21 12h-1M4 12H3m3.343-5.657-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
+          <span>Hints</span>
+        </button>
+        <button class="nav-link w-full text-left" data-section="analyze" onclick="navigateTo('analyze')">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          <span>Analyze</span>
+        </button>
+
+        <p class="px-2 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500">Review</p>
+        <button class="nav-link w-full text-left" data-section="history" onclick="navigateTo('history')">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span>History</span>
+        </button>
+        <button class="nav-link w-full text-left" data-section="insights" onclick="navigateTo('insights')">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"/></svg>
+          <span>Insights</span>
+        </button>
+        <button class="nav-link w-full text-left" data-section="summary" onclick="navigateTo('summary')">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-3 3-3-3z"/></svg>
+          <span>Weekly Summary</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Main content area -->
+    <main id="main-content" class="flex-1 overflow-y-auto bg-slate-900">
+
+      <!-- ── HINTS SECTION ── -->
+      <section id="section-hints" class="hidden max-w-2xl mx-auto px-6 py-8 space-y-6">
+        <h1 class="text-base font-semibold text-slate-100">Hints</h1>
+
+        <form id="hint-form" class="space-y-4" onsubmit="handleHintSubmit(event)">
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Contest ID</label>
+              <input type="number" id="hint-contest-id" min="1" required
+                     class="field-input" placeholder="e.g. 2100" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Problem Index</label>
+              <input type="text" id="hint-problem-index" maxlength="3" required
+                     class="field-input uppercase" placeholder="e.g. C1" />
+            </div>
+          </div>
+
+          <!-- Segmented control: hint level -->
+          <div>
+            <label class="block text-xs font-medium text-slate-400 mb-1.5">Hint level</label>
+            <div id="hint-level-control" class="inline-flex rounded border border-slate-700 overflow-hidden text-sm">
+              <button type="button" class="seg-btn seg-active" data-value="1" onclick="selectHintLevel(1)">Nudge</button>
+              <button type="button" class="seg-btn"            data-value="2" onclick="selectHintLevel(2)">Approach</button>
+              <button type="button" class="seg-btn"            data-value="3" onclick="selectHintLevel(3)">Near-solution</button>
+            </div>
+          </div>
+
+          <button type="submit" id="hint-submit-btn" class="btn-primary">
+            Get hint
+          </button>
+        </form>
+
+        <!-- Result card -->
+        <div id="hint-result" class="hidden"></div>
+      </section>
+
+      <!-- ── ANALYZE SECTION ── -->
+      <section id="section-analyze" class="hidden max-w-2xl mx-auto px-6 py-8 space-y-6">
+        <h1 class="text-base font-semibold text-slate-100">Analyze submission</h1>
+
+        <form id="analyze-form" class="space-y-4" onsubmit="handleAnalyzeSubmit(event)">
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Contest ID</label>
+              <input type="number" id="analyze-contest-id" min="1" required
+                     class="field-input" placeholder="e.g. 2100" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Problem Index</label>
+              <input type="text" id="analyze-problem-index" maxlength="3" required
+                     class="field-input uppercase" placeholder="e.g. C1" />
+            </div>
+          </div>
+
+          <!-- Language segmented control -->
+          <div>
+            <label class="block text-xs font-medium text-slate-400 mb-1.5">Language</label>
+            <div id="lang-control" class="inline-flex rounded border border-slate-700 overflow-hidden text-sm">
+              <button type="button" class="seg-btn seg-active" data-value="JAVA"   onclick="selectLang('JAVA')">Java</button>
+              <button type="button" class="seg-btn"            data-value="CPP"    onclick="selectLang('CPP')">C++</button>
+              <button type="button" class="seg-btn"            data-value="PYTHON" onclick="selectLang('PYTHON')">Python</button>
+              <button type="button" class="seg-btn"            data-value="OTHER"  onclick="selectLang('OTHER')">Other</button>
+            </div>
+          </div>
+
+          <!-- Verdict dropdown -->
+          <div>
+            <label class="block text-xs font-medium text-slate-400 mb-1.5">Verdict</label>
+            <select id="analyze-verdict" required class="field-input">
+              <option value="">Select verdict…</option>
+              <option value="WRONG_ANSWER">Wrong Answer</option>
+              <option value="TIME_LIMIT">Time Limit Exceeded</option>
+              <option value="MEMORY_LIMIT">Memory Limit Exceeded</option>
+              <option value="RUNTIME_ERROR">Runtime Error</option>
+              <option value="COMPILATION_ERROR">Compilation Error</option>
+              <option value="OTHER">Other</option>
+            </select>
+          </div>
+
+          <!-- Source code -->
+          <div>
+            <div class="flex justify-between items-center mb-1.5">
+              <label class="text-xs font-medium text-slate-400">Source code</label>
+              <span id="char-counter" class="text-xs text-slate-500">0 / 10240</span>
+            </div>
+            <textarea id="analyze-source" required rows="20"
+                      class="field-input font-mono text-xs resize-y"
+                      placeholder="Paste your source code here…"
+                      oninput="updateCharCounter()"></textarea>
+          </div>
+
+          <!-- Failing test (disclosure) -->
+          <div>
+            <button type="button" id="failing-test-toggle"
+                    class="text-xs text-slate-400 hover:text-slate-200 transition-colors flex items-center gap-1"
+                    onclick="toggleFailingTest()">
+              <svg id="failing-test-chevron" class="w-3.5 h-3.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+              </svg>
+              Add failing test (optional)
+            </button>
+            <textarea id="analyze-failing-test" rows="4"
+                      class="hidden mt-2 field-input font-mono text-xs resize-y"
+                      placeholder="Paste the failing test input here…"></textarea>
+          </div>
+
+          <button type="submit" id="analyze-submit-btn" class="btn-primary">
+            Analyze
+          </button>
+        </form>
+
+        <!-- Result card -->
+        <div id="analyze-result" class="hidden"></div>
+      </section>
+
+      <!-- ── HISTORY SECTION ── -->
+      <section id="section-history" class="hidden max-w-4xl mx-auto px-6 py-8">
+        <h1 class="text-base font-semibold text-slate-100 mb-6">History</h1>
+
+        <!-- Sub-tabs -->
+        <div class="flex gap-0 border-b border-slate-700 mb-6">
+          <button id="history-tab-hints"
+                  class="history-tab pb-2.5 mr-6 text-sm font-medium text-slate-100 border-b-2 border-accent"
+                  onclick="switchHistoryTab('hints')">Hints</button>
+          <button id="history-tab-submissions"
+                  class="history-tab pb-2.5 text-sm font-medium text-slate-400 border-b-2 border-transparent hover:text-slate-200"
+                  onclick="switchHistoryTab('submissions')">Submissions</button>
+        </div>
+
+        <div id="history-hints-pane">
+          <div id="history-hints-table"></div>
+          <div id="history-hints-inline" class="hidden mt-6"></div>
+        </div>
+        <div id="history-submissions-pane" class="hidden">
+          <div id="history-submissions-table"></div>
+          <div id="history-submissions-inline" class="hidden mt-6"></div>
+        </div>
+      </section>
+
+      <!-- ── INSIGHTS SECTION ── -->
+      <section id="section-insights" class="hidden max-w-3xl mx-auto px-6 py-8 space-y-8">
+        <h1 class="text-base font-semibold text-slate-100">Insights</h1>
+        <div id="insights-content"></div>
+      </section>
+
+      <!-- ── WEEKLY SUMMARY SECTION ── -->
+      <section id="section-summary" class="hidden max-w-2xl mx-auto px-6 py-8">
+        <h1 class="text-base font-semibold text-slate-100 mb-6">Weekly Summary</h1>
+        <div id="summary-content"></div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════
+     TOAST CONTAINER
+═══════════════════════════════════════════════════════════════ -->
+<div id="toast-container"
+     class="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none max-w-sm">
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════
+     UTILITY STYLES (injected via Tailwind @apply workaround —
+     defined here as plain CSS so they work with the Play CDN)
+═══════════════════════════════════════════════════════════════ -->
+<style>
+  .field-input {
+    display: block;
+    width: 100%;
+    background-color: #0f172a; /* slate-950 */
+    border: 1px solid #334155; /* slate-700 */
+    border-radius: 4px;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    color: #f1f5f9; /* slate-100 */
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .field-input:focus {
+    border-color: #818cf8; /* accent */
+    box-shadow: 0 0 0 3px rgba(129,140,248,0.15);
+  }
+  .field-input::placeholder { color: #475569; }
+  select.field-input { cursor: pointer; }
+
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    background-color: #818cf8;
+    color: #fff;
+    font-size: 0.875rem;
+    font-weight: 500;
+    padding: 0.5rem 1.25rem;
+    border-radius: 4px;
+    border: none;
+    cursor: pointer;
+    transition: background-color 0.15s;
+  }
+  .btn-primary:hover:not(:disabled) { background-color: #6366f1; }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    background-color: transparent;
+    color: #94a3b8;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    padding: 0.4rem 0.9rem;
+    border-radius: 4px;
+    border: 1px solid #334155;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .btn-secondary:hover:not(:disabled) { color: #f1f5f9; border-color: #475569; }
+  .btn-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Segmented controls */
+  .seg-btn {
+    padding: 0.35rem 0.85rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: #94a3b8;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+  .seg-btn + .seg-btn { border-left: 1px solid #334155; }
+  .seg-btn:hover:not(.seg-active) { background: #1e293b; color: #e2e8f0; }
+  .seg-active { background: #1e293b; color: #f1f5f9; }
+
+  /* Sidebar nav links */
+  .nav-link {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.4rem 0.6rem;
+    border-radius: 4px;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: #94a3b8;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    width: 100%;
+    transition: background 0.12s, color 0.12s;
+  }
+  .nav-link:hover { background: #1e293b; color: #e2e8f0; }
+  .nav-link.active { background: #1e293b; color: #f1f5f9; }
+
+  /* History table rows */
+  .history-row {
+    display: grid;
+    gap: 1rem;
+    align-items: center;
+    padding: 0.6rem 0.75rem;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.12s;
+    font-size: 0.8125rem;
+  }
+  .history-row:hover { background: #1e293b; }
+  .history-row.selected { background: #1e293b; }
+
+  /* Chips */
+  .chip {
+    display: inline-block;
+    padding: 0.15em 0.55em;
+    border-radius: 3px;
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    background: #1e293b;
+    color: #94a3b8;
+    border: 1px solid #334155;
+  }
+  .chip-level {
+    background: #1e293b;
+    color: #818cf8;
+    border-color: #3730a3;
+  }
+</style>
+
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════════════════════════
+const TOKEN_KEY    = 'cp_coach_token';
+const USERNAME_KEY = 'cp_coach_username';
+const MAX_SOURCE   = 10240;
+
+// ═══════════════════════════════════════════════════════════════
+// API HELPER
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * Base JSON API call. Reads JWT from localStorage, adds Authorization header,
+ * JSON-encodes body, and handles 401 (session expired) and non-2xx errors.
+ *
+ * @param {string} method  HTTP method
+ * @param {string} path    URL path (e.g. '/api/v1/hints')
+ * @param {*}      body    Optional — will be JSON.stringify'd
+ * @returns {Promise<any>} Parsed response JSON
+ * @throws  {Error}        With .message from ErrorDto.message, or generic text
+ */
+async function api(method, path, body) {
+  const headers = { 'Content-Type': 'application/json' };
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const opts = { method, headers };
+  if (body !== undefined) opts.body = JSON.stringify(body);
+
+  const res = await fetch(path, opts);
+
+  if (res.status === 401) {
+    sessionExpired();
+    throw new Error('Session expired');
+  }
+
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`;
+    try {
+      const err = await res.json();
+      if (err.message) msg = err.message;
+    } catch (_) { /* response wasn't JSON */ }
+    const e = new Error(msg);
+    e.status = res.status;
+    throw e;
+  }
+
+  // 204 No Content — nothing to parse
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+/**
+ * Multipart/form-data variant for POST /api/v1/submissions/analyze.
+ * Sends a FormData object — the browser sets Content-Type with the boundary.
+ */
+async function apiForm(path, formData) {
+  const headers = {};
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const res = await fetch(path, { method: 'POST', headers, body: formData });
+
+  if (res.status === 401) {
+    sessionExpired();
+    throw new Error('Session expired');
+  }
+
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`;
+    try {
+      const err = await res.json();
+      if (err.message) msg = err.message;
+    } catch (_) { /* not JSON */ }
+    const e = new Error(msg);
+    e.status = res.status;
+    throw e;
+  }
+
+  return res.json();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// AUTH
+// ═══════════════════════════════════════════════════════════════
+
+function switchAuthTab(tab) {
+  const isLogin = tab === 'login';
+  document.getElementById('login-form').classList.toggle('hidden', !isLogin);
+  document.getElementById('register-form').classList.toggle('hidden', isLogin);
+
+  document.getElementById('tab-login').classList.toggle('text-slate-100', isLogin);
+  document.getElementById('tab-login').classList.toggle('border-accent', isLogin);
+  document.getElementById('tab-login').classList.toggle('text-slate-400', !isLogin);
+  document.getElementById('tab-login').classList.toggle('border-transparent', !isLogin);
+
+  document.getElementById('tab-register').classList.toggle('text-slate-100', !isLogin);
+  document.getElementById('tab-register').classList.toggle('border-accent', !isLogin);
+  document.getElementById('tab-register').classList.toggle('text-slate-400', isLogin);
+  document.getElementById('tab-register').classList.toggle('border-transparent', isLogin);
+}
+
+async function handleLogin(event) {
+  event.preventDefault();
+  const form  = event.target;
+  const btn   = document.getElementById('login-btn');
+  const errEl = document.getElementById('login-error');
+  errEl.classList.add('hidden');
+
+  setLoading(btn, true, 'Logging in…');
+  try {
+    const data = await api('POST', '/api/v1/auth/login', {
+      username: form.username.value.trim(),
+      password: form.password.value,
+    });
+    onAuthSuccess(data);
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.classList.remove('hidden');
+  } finally {
+    setLoading(btn, false, 'Log in');
+  }
+}
+
+async function handleRegister(event) {
+  event.preventDefault();
+  const form  = event.target;
+  const btn   = document.getElementById('register-btn');
+  const errEl = document.getElementById('register-error');
+  errEl.classList.add('hidden');
+
+  const body = {
+    username: form.username.value.trim(),
+    password: form.password.value,
+  };
+  const cf = form.codeforcesHandle.value.trim();
+  if (cf) body.codeforcesHandle = cf;
+
+  setLoading(btn, true, 'Creating account…');
+  try {
+    const data = await api('POST', '/api/v1/auth/register', body);
+    onAuthSuccess(data);
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.classList.remove('hidden');
+  } finally {
+    setLoading(btn, false, 'Create account');
+  }
+}
+
+function onAuthSuccess(data) {
+  localStorage.setItem(TOKEN_KEY, data.token);
+  localStorage.setItem(USERNAME_KEY, data.username);
+  showApp(data.username);
+}
+
+function handleLogout() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USERNAME_KEY);
+  showAuth(false);
+}
+
+function sessionExpired() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USERNAME_KEY);
+  showAuth(true);
+}
+
+function showAuth(expired) {
+  document.getElementById('app-shell').classList.add('hidden');
+  document.getElementById('auth-screen').classList.remove('hidden');
+  document.getElementById('auth-expired-banner')
+    .classList.toggle('hidden', !expired);
+  // Reset to login tab
+  switchAuthTab('login');
+}
+
+function showApp(username) {
+  document.getElementById('auth-screen').classList.add('hidden');
+  document.getElementById('app-shell').classList.remove('hidden');
+  document.getElementById('nav-username').textContent = username;
+  navigateTo('hints');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// NAVIGATION
+// ═══════════════════════════════════════════════════════════════
+
+let currentSection = null;
+
+function navigateTo(section) {
+  // Hide all sections
+  document.querySelectorAll('section[id^="section-"]').forEach(el => el.classList.add('hidden'));
+  // Deactivate all nav links
+  document.querySelectorAll('.nav-link').forEach(el => el.classList.remove('active'));
+
+  // Show target section
+  document.getElementById(`section-${section}`).classList.remove('hidden');
+  // Activate nav link
+  const link = document.querySelector(`.nav-link[data-section="${section}"]`);
+  if (link) link.classList.add('active');
+
+  currentSection = section;
+
+  // Load section data
+  if (section === 'history') loadHistory('hints');
+  if (section === 'insights') loadInsights();
+  if (section === 'summary') loadWeeklySummary();
+}
+
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  sidebar.classList.toggle('-translate-x-full');
+  // On desktop (>= 768px) the sidebar is in flow — collapse its width too
+  // so content fills the space. On mobile it's fixed-position, so width is irrelevant.
+  if (window.innerWidth >= 768) {
+    sidebar.classList.toggle('w-0');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SHARED UI UTILITIES
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * Show/hide loading state on a button.
+ * @param {HTMLButtonElement} btn
+ * @param {boolean}           loading
+ * @param {string}            label  — text shown when NOT loading
+ */
+function setLoading(btn, loading, label) {
+  btn.disabled = loading;
+  btn.innerHTML = loading
+    ? `<span class="spinner"></span> ${label}`
+    : label;
+}
+
+/**
+ * Show a toast notification.
+ * @param {string}  message
+ * @param {'error'|'info'} type
+ * @param {number}  duration ms before auto-dismiss (0 = manual only)
+ */
+function showToast(message, type = 'error', duration = 5000) {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  const bg = type === 'error'
+    ? 'bg-red-900/80 border-red-700/60 text-red-200'
+    : 'bg-slate-800 border-slate-700 text-slate-200';
+
+  toast.className = `toast-enter pointer-events-auto ${bg} border rounded-md px-4 py-3 text-sm shadow-lg max-w-sm`;
+  toast.textContent = message;
+  container.appendChild(toast);
+
+  if (duration > 0) {
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transition = 'opacity 0.2s';
+      setTimeout(() => toast.remove(), 200);
+    }, duration);
+  }
+
+  return toast;
+}
+
+/**
+ * Translate common API error statuses into helpful user-facing messages.
+ * Falls back to the raw message from GlobalExceptionHandler.
+ */
+function friendlyError(err, context) {
+  const s   = err.status;
+  const msg = (err.message || '').toLowerCase();
+
+  if (context === 'hint') {
+    if (s === 404) return "We couldn't find that problem on Codeforces. Check the contest ID and problem index.";
+    if (s === 502) {
+      // GlobalExceptionHandler message distinguishes CF errors from Claude errors
+      if (msg.includes('codeforces') || msg.includes('cf'))
+        return "Codeforces seems to be having trouble right now. Try again in a moment.";
+      return "The coaching engine is temporarily unavailable. Try again in a moment.";
+    }
+  }
+  if (context === 'analyze') {
+    if (s === 404) return "We couldn't find that problem on Codeforces. Check the contest ID and problem index.";
+    if (s === 413) return "Source code exceeds the 10 KB limit. Trim it down and try again.";
+    if (s === 502) {
+      if (msg.includes('codeforces') || msg.includes('cf'))
+        return "Codeforces seems to be having trouble right now. Try again in a moment.";
+      return "The coaching engine is temporarily unavailable. Try again in a moment.";
+    }
+  }
+  return err.message || 'Something went wrong. Try again in a moment.';
+}
+
+/**
+ * Format a LocalDateTime string or ISO timestamp as relative time.
+ * @param {string} dt — e.g. "2026-04-30T14:22:00" or ISO 8601
+ */
+function relativeTime(dt) {
+  if (!dt) return '';
+  const ms   = Date.now() - new Date(dt).getTime();
+  const secs = Math.floor(ms / 1000);
+  if (secs <  60)  return 'just now';
+  const mins = Math.floor(secs / 60);
+  if (mins <  60)  return `${mins} minute${mins !== 1 ? 's' : ''} ago`;
+  const hrs  = Math.floor(mins / 60);
+  if (hrs  <  24)  return `${hrs} hour${hrs !== 1 ? 's' : ''} ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days} day${days !== 1 ? 's' : ''} ago`;
+}
+
+/**
+ * Safely render markdown string to HTML using marked.js.
+ *
+ * Raw HTML passthrough is disabled via the custom renderer registered in init():
+ * any <tag> blocks in the markdown are escaped to visible text instead of being
+ * injected into the DOM. Code blocks, inline code, lists, and headers are
+ * unaffected — only raw HTML tokens are neutralised.
+ *
+ * Do NOT pass {html: true} or remove the renderer override in init().
+ */
+function renderMarkdown(text) {
+  return marked.parse(text || '');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SEGMENTED CONTROLS — STATE
+// ═══════════════════════════════════════════════════════════════
+
+let selectedHintLevel = 1;
+let selectedLang      = 'JAVA';
+
+function selectHintLevel(level) {
+  selectedHintLevel = level;
+  document.querySelectorAll('#hint-level-control .seg-btn').forEach(btn => {
+    btn.classList.toggle('seg-active', parseInt(btn.dataset.value) === level);
+  });
+}
+
+function selectLang(lang) {
+  selectedLang = lang;
+  document.querySelectorAll('#lang-control .seg-btn').forEach(btn => {
+    btn.classList.toggle('seg-active', btn.dataset.value === lang);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HINTS
+// ═══════════════════════════════════════════════════════════════
+
+async function handleHintSubmit(event) {
+  event.preventDefault();
+  const btn       = document.getElementById('hint-submit-btn');
+  const resultEl  = document.getElementById('hint-result');
+  const contestId = parseInt(document.getElementById('hint-contest-id').value, 10);
+  const index     = document.getElementById('hint-problem-index').value.trim().toUpperCase();
+
+  setLoading(btn, true, 'Generating…');
+  resultEl.classList.add('hidden');
+  resultEl.innerHTML = '';
+
+  try {
+    const data = await api('POST', '/api/v1/hints', {
+      contestId,
+      problemIndex: index,
+      level: selectedHintLevel,
+    });
+    renderHintCard(resultEl, data, { showEscalate: true });
+  } catch (e) {
+    showToast(friendlyError(e, 'hint'));
+  } finally {
+    setLoading(btn, false, 'Get hint');
+  }
+}
+
+/**
+ * Render a hint response into a target element.
+ * @param {HTMLElement} el         — container to render into
+ * @param {Object}      hint       — HintDto
+ * @param {Object}      opts
+ * @param {boolean}     opts.showEscalate — show "Try level N" buttons
+ */
+function renderHintCard(el, hint, opts = {}) {
+  const levelLabel = { NUDGE: 'Nudge', APPROACH: 'Approach', NEAR_SOLUTION: 'Near-solution' };
+  const levelNum   = { NUDGE: 1, APPROACH: 2, NEAR_SOLUTION: 3 };
+  const currentNum = levelNum[hint.level] || 1;
+
+  let escalateHtml = '';
+  if (opts.showEscalate) {
+    const btns = [];
+    if (currentNum < 2) btns.push(`<button class="btn-secondary text-xs" onclick="escalateHint(2)">Try Approach hint</button>`);
+    if (currentNum < 3) btns.push(`<button class="btn-secondary text-xs" onclick="escalateHint(3)">Try Near-solution hint</button>`);
+    if (btns.length) {
+      escalateHtml = `<div class="mt-4 pt-4 border-t border-slate-700 flex gap-2 flex-wrap">${btns.join('')}</div>`;
+    }
+  }
+
+  el.innerHTML = `
+    <div class="bg-slate-800 border border-slate-700 rounded-lg p-5 space-y-4">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <p class="text-sm font-medium text-slate-100">${escHtml(hint.problemName)}</p>
+          <p class="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
+            <span>${hint.contestId}${escHtml(hint.problemIndex)}</span>
+            ${hint.rating ? `<span class="chip">${hint.rating}</span>` : ''}
+          </p>
+        </div>
+        <span class="chip chip-level flex-none">${levelLabel[hint.level] || escHtml(hint.level)}</span>
+      </div>
+
+      <div class="prose-serif hint-content text-slate-300 text-[0.9rem]">
+        ${renderMarkdown(hint.content)}
+      </div>
+
+      <div class="flex items-center gap-3 pt-1">
+        ${hint.cached
+          ? `<span class="text-xs text-slate-500">Cached · ${relativeTime(hint.generatedAt)}</span>`
+          : `<span class="text-xs text-slate-500">Generated ${relativeTime(hint.generatedAt)}</span>`}
+      </div>
+
+      ${escalateHtml}
+    </div>`;
+  el.classList.remove('hidden');
+}
+
+function escalateHint(level) {
+  selectHintLevel(level);
+  // Re-submit the form programmatically. bubbles:true is harmless on a direct
+  // dispatch but matches the correct event contract — the form's onsubmit handler
+  // fires because we target the form element directly, not a child.
+  const form = document.getElementById('hint-form');
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SUBMISSION ANALYSIS
+// ═══════════════════════════════════════════════════════════════
+
+function updateCharCounter() {
+  const ta      = document.getElementById('analyze-source');
+  const counter = document.getElementById('char-counter');
+  const btn     = document.getElementById('analyze-submit-btn');
+  const len     = ta.value.length;
+  const over    = len > MAX_SOURCE;
+
+  counter.textContent = `${len.toLocaleString()} / ${MAX_SOURCE.toLocaleString()}`;
+  counter.classList.toggle('text-red-400',  over);
+  counter.classList.toggle('text-slate-500', !over);
+
+  // Disable the submit button while over the limit so the error signal is
+  // unambiguous — the counter going red AND the primary action disappearing
+  // leaves no doubt about what needs to happen.
+  btn.disabled = over;
+}
+
+function toggleFailingTest() {
+  const ta      = document.getElementById('analyze-failing-test');
+  const chevron = document.getElementById('failing-test-chevron');
+  const hidden  = ta.classList.contains('hidden');
+  ta.classList.toggle('hidden', !hidden);
+  chevron.style.transform = hidden ? 'rotate(90deg)' : '';
+}
+
+async function handleAnalyzeSubmit(event) {
+  event.preventDefault();
+  const btn      = document.getElementById('analyze-submit-btn');
+  const resultEl = document.getElementById('analyze-result');
+  const source   = document.getElementById('analyze-source').value;
+
+  if (source.length > MAX_SOURCE) {
+    showToast(`Source code is ${source.length.toLocaleString()} characters — the limit is ${MAX_SOURCE.toLocaleString()}.`);
+    return;
+  }
+
+  const verdict = document.getElementById('analyze-verdict').value;
+  if (!verdict) { showToast('Please select a verdict.'); return; }
+
+  const fd = new FormData();
+  fd.append('contestId',    document.getElementById('analyze-contest-id').value);
+  fd.append('problemIndex', document.getElementById('analyze-problem-index').value.trim().toUpperCase());
+  fd.append('language',     selectedLang);
+  fd.append('verdict',      verdict);
+  fd.append('sourceCode',   source);
+  const ft = document.getElementById('analyze-failing-test').value.trim();
+  if (ft) fd.append('failingTest', ft);
+
+  setLoading(btn, true, 'Analyzing…');
+  resultEl.classList.add('hidden');
+  resultEl.innerHTML = '';
+
+  try {
+    const data = await apiForm('/api/v1/submissions/analyze', fd);
+    renderAnalysisCard(resultEl, data);
+  } catch (e) {
+    showToast(friendlyError(e, 'analyze'));
+  } finally {
+    setLoading(btn, false, 'Analyze');
+  }
+}
+
+/**
+ * Render a SubmissionAnalysisResponse into a target element.
+ */
+function renderAnalysisCard(el, d) {
+  el.innerHTML = `
+    <div class="bg-slate-800 border border-slate-700 rounded-lg p-5 space-y-5">
+      <!-- Header row -->
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <p class="text-sm font-medium text-slate-100">${escHtml(d.problemName)}</p>
+          <p class="text-xs text-slate-500 mt-0.5">${escHtml(d.language)} · ${escHtml(d.verdict)}</p>
+        </div>
+        <span class="chip flex-none">${escHtml(d.bugCategory)}</span>
+      </div>
+
+      <!-- Summary — intentionally small and muted: context, not the main event -->
+      <div class="pb-1 border-b border-slate-700/60">
+        <p class="text-[0.8rem] text-slate-400 leading-relaxed">${escHtml(d.summary)}</p>
+      </div>
+
+      <!-- Root cause (serif) — the primary coaching content -->
+      <div>
+        <p class="text-xs font-medium uppercase tracking-wider text-slate-500 mb-1.5">Root cause</p>
+        <p class="prose-serif text-[0.9rem] text-slate-300">${escHtml(d.rootCause)}</p>
+      </div>
+
+      <!-- Fix hint (serif, accent left border) -->
+      <div class="pl-4 border-l-2 border-accent/50">
+        <p class="text-xs font-medium uppercase tracking-wider text-slate-500 mb-1.5">What to think about</p>
+        <p class="prose-serif text-[0.9rem] text-slate-300">${escHtml(d.fixHint)}</p>
+      </div>
+
+      <!-- Metadata footer -->
+      <div class="flex items-center gap-3 pt-1 border-t border-slate-700 text-xs text-slate-500">
+        <span>Subtlety: <span class="text-slate-400">${escHtml(d.subtletyLevel)}</span></span>
+        <span>·</span>
+        <span>Confidence: <span class="text-slate-400">${escHtml(d.confidence)}</span></span>
+        <span>·</span>
+        ${d.cached
+          ? `<span>Cached · ${relativeTime(d.analyzedAt)}</span>`
+          : `<span>Analyzed ${relativeTime(d.analyzedAt)}</span>`}
+      </div>
+    </div>`;
+  el.classList.remove('hidden');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HISTORY
+// ═══════════════════════════════════════════════════════════════
+
+function switchHistoryTab(tab) {
+  const isHints = tab === 'hints';
+  document.getElementById('history-hints-pane').classList.toggle('hidden', !isHints);
+  document.getElementById('history-submissions-pane').classList.toggle('hidden', isHints);
+
+  document.getElementById('history-tab-hints').classList.toggle('text-slate-100', isHints);
+  document.getElementById('history-tab-hints').classList.toggle('border-accent', isHints);
+  document.getElementById('history-tab-hints').classList.toggle('text-slate-400', !isHints);
+  document.getElementById('history-tab-hints').classList.toggle('border-transparent', !isHints);
+
+  document.getElementById('history-tab-submissions').classList.toggle('text-slate-100', !isHints);
+  document.getElementById('history-tab-submissions').classList.toggle('border-accent', !isHints);
+  document.getElementById('history-tab-submissions').classList.toggle('text-slate-400', isHints);
+  document.getElementById('history-tab-submissions').classList.toggle('border-transparent', isHints);
+
+  loadHistory(tab);
+}
+
+async function loadHistory(tab, page = 0) {
+  const isHints = tab === 'hints';
+  const tableEl = document.getElementById(isHints ? 'history-hints-table' : 'history-submissions-table');
+  const inlineEl = document.getElementById(isHints ? 'history-hints-inline' : 'history-submissions-inline');
+  inlineEl.classList.add('hidden');
+  inlineEl.innerHTML = '';
+
+  tableEl.innerHTML = `<p class="text-sm text-slate-500 py-4"><span class="spinner"></span>Loading…</p>`;
+
+  try {
+    const endpoint = isHints
+      ? `/api/v1/users/me/hints?page=${page}&size=20&sort=accessedAt,desc`
+      : `/api/v1/users/me/submissions?page=${page}&size=20&sort=accessedAt,desc`;
+    const data = await api('GET', endpoint);
+
+    if (isHints) {
+      renderHintsTable(tableEl, data);
+    } else {
+      renderSubmissionsTable(tableEl, data);
+    }
+  } catch (e) {
+    tableEl.innerHTML = `<p class="text-sm text-red-400 py-4">${escHtml(e.message)}</p>`;
+  }
+}
+
+function renderHintsTable(tableEl, data) {
+  if (!data.content.length) {
+    tableEl.innerHTML = `
+      <div class="py-12 text-center">
+        <p class="text-sm text-slate-400">You haven't requested any hints yet.</p>
+        <p class="text-sm text-slate-500 mt-1">
+          Try the <button class="text-accent hover:underline" onclick="navigateTo('hints')">Hints</button> page.
+        </p>
+      </div>`;
+    return;
+  }
+
+  // Column header
+  const header = `
+    <div class="grid text-xs font-medium uppercase tracking-wider text-slate-500 px-3 pb-2"
+         style="grid-template-columns:1fr 7rem 6rem 5rem">
+      <span>Problem</span><span>Level</span><span>Accessed</span><span></span>
+    </div>`;
+
+  const rows = data.content.map(h => `
+    <div class="history-row" style="grid-template-columns:1fr 7rem 6rem 5rem"
+         onclick="openHintInline(${h.hintId}, this, document.getElementById('history-hints-inline'))">
+      <div>
+        <span class="text-slate-200">${escHtml(h.problemName)}</span>
+        <span class="text-slate-500 ml-1.5 text-xs">${h.contestId}${escHtml(h.problemIndex)}</span>
+        ${h.rating ? `<span class="text-slate-500 text-xs ml-1">· ${h.rating}</span>` : ''}
+      </div>
+      <span class="chip chip-level">${escHtml(h.level)}</span>
+      <span class="text-slate-400">${relativeTime(h.accessedAt)}</span>
+      <span class="text-xs text-accent text-right">View</span>
+    </div>`).join('');
+
+  tableEl.innerHTML = header + `<div class="space-y-0.5">${rows}</div>` + paginationHtml(data, 'hints');
+}
+
+function renderSubmissionsTable(tableEl, data) {
+  if (!data.content.length) {
+    tableEl.innerHTML = `
+      <div class="py-12 text-center">
+        <p class="text-sm text-slate-400">You haven't analyzed any submissions yet.</p>
+        <p class="text-sm text-slate-500 mt-1">
+          Try the <button class="text-accent hover:underline" onclick="navigateTo('analyze')">Analyze</button> page.
+        </p>
+      </div>`;
+    return;
+  }
+
+  const header = `
+    <div class="grid text-xs font-medium uppercase tracking-wider text-slate-500 px-3 pb-2"
+         style="grid-template-columns:1fr 5rem 7rem 6rem 5rem 5rem">
+      <span>Problem</span><span>Language</span><span>Verdict</span>
+      <span>Bug</span><span>Subtlety</span><span>Accessed</span>
+    </div>`;
+
+  const rows = data.content.map(s => `
+    <div class="history-row" style="grid-template-columns:1fr 5rem 7rem 6rem 5rem 5rem"
+         onclick="openSubmissionInline(${s.submissionId}, this, document.getElementById('history-submissions-inline'))">
+      <div>
+        <span class="text-slate-200">${escHtml(s.problemName)}</span>
+        <span class="text-slate-500 ml-1.5 text-xs">${s.contestId}${escHtml(s.problemIndex)}</span>
+      </div>
+      <span class="text-slate-400 text-xs">${escHtml(s.language)}</span>
+      <span class="chip">${escHtml(s.verdict)}</span>
+      <span class="chip">${escHtml(s.bugCategory || '—')}</span>
+      <span class="text-slate-400 text-xs">${escHtml(s.subtletyLevel || '—')}</span>
+      <span class="text-slate-400">${relativeTime(s.accessedAt)}</span>
+    </div>`).join('');
+
+  tableEl.innerHTML = header + `<div class="space-y-0.5">${rows}</div>` + paginationHtml(data, 'submissions');
+}
+
+function paginationHtml(data, tab) {
+  if (data.totalPages <= 1) return '';
+  // Spring's Page<T> serialises the current page number as `.number`, not `.page`
+  const page = data.number;
+  return `
+    <div class="flex items-center justify-between mt-4 pt-4 border-t border-slate-800 text-sm">
+      <button class="btn-secondary"
+              ${page === 0 ? 'disabled' : ''}
+              onclick="loadHistory('${tab}', ${page - 1})">
+        Previous
+      </button>
+      <span class="text-xs text-slate-500">Page ${page + 1} of ${data.totalPages}</span>
+      <button class="btn-secondary"
+              ${data.last ? 'disabled' : ''}
+              onclick="loadHistory('${tab}', ${page + 1})">
+        Next
+      </button>
+    </div>`;
+}
+
+async function openHintInline(hintId, rowEl, inlineEl) {
+  // Toggle: clicking the selected row again collapses the inline view
+  if (rowEl.classList.contains('selected')) {
+    rowEl.classList.remove('selected');
+    inlineEl.classList.add('hidden');
+    inlineEl.innerHTML = '';
+    return;
+  }
+
+  document.querySelectorAll('#history-hints-table .history-row').forEach(r => r.classList.remove('selected'));
+  rowEl.classList.add('selected');
+
+  // Show loading skeleton inline — scrolls it into view so it's visible
+  // even when the row is near the bottom of a full 20-row table.
+  inlineEl.innerHTML = `
+    <div class="bg-slate-800 border border-slate-700 rounded-lg p-5">
+      <p class="text-sm text-slate-500"><span class="spinner"></span>Loading hint…</p>
+    </div>`;
+  inlineEl.classList.remove('hidden');
+  inlineEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  try {
+    const hint = await api('GET', `/api/v1/hints/${hintId}`);
+    renderHintCard(inlineEl, hint, { showEscalate: false });
+  } catch (e) {
+    inlineEl.innerHTML = `
+      <div class="bg-slate-800 border border-slate-700 rounded-lg p-5">
+        <p class="text-sm text-red-400">${escHtml(e.message)}</p>
+      </div>`;
+  }
+}
+
+async function openSubmissionInline(submissionId, rowEl, inlineEl) {
+  if (rowEl.classList.contains('selected')) {
+    rowEl.classList.remove('selected');
+    inlineEl.classList.add('hidden');
+    inlineEl.innerHTML = '';
+    return;
+  }
+
+  document.querySelectorAll('#history-submissions-table .history-row').forEach(r => r.classList.remove('selected'));
+  rowEl.classList.add('selected');
+
+  inlineEl.innerHTML = `
+    <div class="bg-slate-800 border border-slate-700 rounded-lg p-5">
+      <p class="text-sm text-slate-500"><span class="spinner"></span>Loading analysis…</p>
+    </div>`;
+  inlineEl.classList.remove('hidden');
+  inlineEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  try {
+    const sub = await api('GET', `/api/v1/submissions/${submissionId}`);
+    renderAnalysisCard(inlineEl, sub);
+  } catch (e) {
+    inlineEl.innerHTML = `
+      <div class="bg-slate-800 border border-slate-700 rounded-lg p-5">
+        <p class="text-sm text-red-400">${escHtml(e.message)}</p>
+      </div>`;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INSIGHTS
+// ═══════════════════════════════════════════════════════════════
+
+async function loadInsights() {
+  const el = document.getElementById('insights-content');
+  el.innerHTML = `<p class="text-sm text-slate-500 py-4"><span class="spinner"></span>Loading…</p>`;
+
+  try {
+    const [insights, bugPatterns] = await Promise.all([
+      api('GET', '/api/v1/users/me/insights'),
+      api('GET', '/api/v1/users/me/bug-patterns'),
+    ]);
+    renderInsights(el, insights, bugPatterns);
+  } catch (e) {
+    el.innerHTML = `<p class="text-sm text-red-400">${escHtml(e.message)}</p>`;
+  }
+}
+
+function renderInsights(el, ins, bugs) {
+  // ── Suggested focus callout ──
+  let focusHtml = '';
+  if (ins.suggestedFocusArea) {
+    const f = ins.suggestedFocusArea;
+    const bug = f.dominantBugCategory ? ` — ${f.dominantBugCategory} is your most recurring issue here` : '';
+    focusHtml = `
+      <div class="bg-slate-800 border border-accent/30 rounded-lg px-4 py-3 text-sm">
+        <span class="text-xs font-semibold uppercase tracking-widest text-accent/70 mr-2">Focus area</span>
+        <span class="text-slate-200 font-medium">${escHtml(f.tag)}</span>
+        <span class="text-slate-400">${escHtml(bug)}</span>
+      </div>`;
+  }
+
+  // ── Stats row ──
+  const statsHtml = `
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      ${statItem('Problems attempted', ins.totalProblemsAttempted)}
+      ${statItem('Submissions analyzed', ins.totalSubmissions)}
+      ${statItem('Hints requested', ins.totalHintsRequested)}
+      ${statItem('Last active', ins.lastActiveAt ? relativeTime(ins.lastActiveAt) : 'Never')}
+    </div>`;
+
+  // ── Weak topics ──
+  // "View all topics" appears regardless of whether weak topics exist —
+  // the user might have topics but all scoring above 0.5, in which case
+  // topWeakTopics is empty but the full breakdown is still useful.
+  let weakRows = '';
+  if (ins.topWeakTopics && ins.topWeakTopics.length) {
+    weakRows = `<div class="space-y-3 mb-3">${ins.topWeakTopics.map(t => weakTopicRow(t)).join('')}</div>`;
+  } else {
+    weakRows = `<p class="text-sm text-slate-500 mb-3">No topics scoring below 0.5 yet — keep practicing.</p>`;
+  }
+  const topicsHtml = `
+    <div>
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Weakest topics</h2>
+      ${weakRows}
+      <button class="text-xs text-accent hover:underline" onclick="loadTopicBreakdown(this)">
+        View all topics →
+      </button>
+      <div id="all-topics-expand" class="hidden mt-4 space-y-2"></div>
+    </div>`;
+
+  // ── Bug patterns ──
+  const topBugs = Object.entries(bugs.bugCategoryDistribution || {})
+    .sort((a, b) => b[1].countAllTime - a[1].countAllTime)
+    .slice(0, 3);
+
+  const bugRows = topBugs.length
+    ? topBugs.map(([cat, stats]) => `
+        <div class="flex items-center justify-between py-1.5 text-sm">
+          <span class="text-slate-300">${escHtml(cat)}</span>
+          <div class="flex items-center gap-3 text-xs">
+            <span class="text-slate-400">${stats.countAllTime} all-time</span>
+            <span class="text-slate-500">${trendLabel(stats.trend)}</span>
+          </div>
+        </div>`).join('')
+    : `<p class="text-sm text-slate-500">No submissions yet.</p>`;
+
+  const byTopicEntries = Object.entries(bugs.mostCommonBugCategoryByTopic || {});
+  const byTopicRows = byTopicEntries.length
+    ? byTopicEntries.slice(0, 8).map(([tag, cat]) => `
+        <tr class="border-t border-slate-700/50">
+          <td class="py-1.5 pr-4 text-slate-300 text-xs">${escHtml(tag)}</td>
+          <td class="py-1.5 text-slate-400 text-xs">${escHtml(cat)}</td>
+        </tr>`).join('')
+    : `<tr><td colspan="2" class="py-3 text-sm text-slate-500">No data yet.</td></tr>`;
+
+  const bugsHtml = `
+    <div class="grid sm:grid-cols-2 gap-6">
+      <div>
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Most recurring bugs</h2>
+        <div class="divide-y divide-slate-700/50">${bugRows}</div>
+      </div>
+      <div>
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Bug patterns by topic</h2>
+        <table class="w-full"><tbody>${byTopicRows}</tbody></table>
+      </div>
+    </div>`;
+
+  el.innerHTML = [focusHtml, statsHtml, topicsHtml, bugsHtml]
+    .filter(Boolean).join('<div class="border-t border-slate-800"></div>');
+}
+
+function statItem(label, value) {
+  return `
+    <div class="space-y-0.5">
+      <p class="text-xs text-slate-500">${escHtml(label)}</p>
+      <p class="text-base font-semibold text-slate-100">${escHtml(String(value))}</p>
+    </div>`;
+}
+
+function weakTopicRow(t) {
+  const score   = t.score != null ? t.score : 0;
+  const pct     = Math.round(score * 100);
+  const label   = t.insufficientData ? 'Not enough data' : `${pct} / 100`;
+  const bugInfo = t.dominantBugCategory ? ` · ${t.dominantBugCategory}` : '';
+  return `
+    <div class="space-y-1">
+      <div class="flex items-center justify-between text-sm">
+        <span class="text-slate-200 font-medium">${escHtml(t.tag)}</span>
+        <span class="text-xs text-slate-500">${label}${escHtml(bugInfo)}</span>
+      </div>
+      <div class="h-1 bg-slate-700 rounded-full overflow-hidden">
+        <div class="h-full bg-slate-400 rounded-full" style="width:${pct}%"></div>
+      </div>
+      <p class="text-xs text-slate-600">${t.sampleSize} problem${t.sampleSize !== 1 ? 's' : ''}</p>
+    </div>`;
+}
+
+function trendLabel(trend) {
+  if (trend === 'UP')   return '↑ trending up';
+  if (trend === 'DOWN') return '↓ trending down';
+  return '— stable';
+}
+
+async function loadTopicBreakdown(btn) {
+  const expandEl = document.getElementById('all-topics-expand');
+  if (!expandEl.classList.contains('hidden')) {
+    expandEl.classList.add('hidden');
+    btn.textContent = 'View all topics →';
+    return;
+  }
+  btn.textContent = 'Loading…';
+  btn.disabled = true;
+  try {
+    const data = await api('GET', '/api/v1/users/me/topics');
+    expandEl.innerHTML = data.topics.map(t => weakTopicRow(t)).join('');
+    expandEl.classList.remove('hidden');
+    btn.textContent = 'Hide';
+    btn.disabled = false;
+  } catch (e) {
+    showToast(e.message);
+    btn.textContent = 'View all topics →';
+    btn.disabled = false;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// WEEKLY SUMMARY
+// ═══════════════════════════════════════════════════════════════
+
+async function loadWeeklySummary(regenerate = false) {
+  const el = document.getElementById('summary-content');
+  el.innerHTML = `<p class="text-sm text-slate-500 py-4"><span class="spinner"></span>${regenerate ? 'Regenerating…' : 'Loading…'}</p>`;
+
+  try {
+    const data = await api('GET', `/api/v1/users/me/weekly-summary${regenerate ? '?regenerate=true' : ''}`);
+    renderSummaryCard(el, data);
+  } catch (e) {
+    if (e.status === 404 || e.message?.toLowerCase().includes('no summary')) {
+      renderSummaryEmpty(el);
+    } else {
+      el.innerHTML = `<p class="text-sm text-red-400">${escHtml(e.message)}</p>`;
+    }
+  }
+}
+
+function renderSummaryCard(el, d) {
+  const weekRange = formatIsoWeek(d.isoYearWeek);
+  const confClass = d.dataConfidence === 'LOW' ? '' : 'hidden';
+
+  el.innerHTML = `
+    <div class="bg-slate-800 border border-slate-700 rounded-lg overflow-hidden">
+      <!-- Card header -->
+      <div class="flex items-center justify-between px-6 pt-5 pb-4 border-b border-slate-700">
+        <div>
+          <p class="text-xs text-slate-500">Week of ${escHtml(weekRange)}</p>
+        </div>
+        <span class="chip">Confidence: ${escHtml(d.dataConfidence)}</span>
+      </div>
+
+      <div class="px-6 py-5 space-y-5">
+        <!-- Low-confidence note -->
+        <p class="text-xs text-slate-500 border-l-2 border-slate-600 pl-3 ${confClass}">
+          Based on limited recent activity. The more you use CP Coach, the better the summary.
+        </p>
+
+        <!-- Greeting -->
+        <p class="prose-serif text-[1.05rem] font-medium text-slate-100">${escHtml(d.greeting)}</p>
+
+        <!-- Observations -->
+        <div class="prose-serif text-[0.92rem] text-slate-300 leading-relaxed">
+          ${escHtml(d.observations).replace(/\n\n/g, '</p><p class="mt-3">').replace(/^/, '<p>').replace(/$/, '</p>')}
+        </div>
+
+        <!-- Suggestion -->
+        <div class="pt-4 border-t border-slate-700">
+          <p class="text-xs font-semibold uppercase tracking-widest text-slate-500 mb-2">For next week</p>
+          <p class="prose-serif text-[0.92rem] text-slate-300">${escHtml(d.suggestion)}</p>
+        </div>
+      </div>
+
+      <!-- Card footer -->
+      <div class="flex items-center justify-between px-6 pb-5 pt-1">
+        <span class="text-xs text-slate-500">
+          ${d.cached ? 'Cached · ' : ''}Generated ${relativeTime(d.generatedAt)}
+        </span>
+        <button class="btn-secondary" id="regenerate-btn" onclick="confirmRegenerate()">
+          Regenerate
+        </button>
+      </div>
+    </div>`;
+}
+
+function renderSummaryEmpty(el) {
+  el.innerHTML = `
+    <div class="text-center py-16 space-y-4">
+      <p class="text-sm text-slate-400 max-w-sm mx-auto">
+        No summary yet for this week. Generate one when you've done some practice — we'll synthesize what we've seen.
+      </p>
+      <button class="btn-primary" onclick="loadWeeklySummary(false)">Generate now</button>
+    </div>`;
+}
+
+function confirmRegenerate() {
+  if (confirm('This will replace the current summary for this week. Continue?')) {
+    loadWeeklySummary(true);
+  }
+}
+
+/**
+ * Format ISO year-week string "2026-W18" as a human-readable range.
+ * e.g. "Apr 28 – May 4, 2026"
+ */
+function formatIsoWeek(isoYearWeek) {
+  if (!isoYearWeek) return '';
+  try {
+    const [year, week] = isoYearWeek.split('-W').map(Number);
+    // ISO week 1 = week containing Jan 4 of the year
+    const jan4  = new Date(year, 0, 4);
+    const dow   = (jan4.getDay() + 6) % 7; // days since Monday
+    const w1Mon = new Date(jan4.getTime() - dow * 86400000);
+    const mon   = new Date(w1Mon.getTime() + (week - 1) * 7 * 86400000);
+    const sun   = new Date(mon.getTime() + 6 * 86400000);
+    const fmt   = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return `${fmt(mon)} – ${fmt(sun)}, ${year}`;
+  } catch (_) { return isoYearWeek; }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SECURITY HELPERS
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * HTML-escape a value before inserting it into the DOM via innerHTML.
+ * Used on all data received from the server to prevent XSS.
+ * Note: LLM prose is escaped here (not rendered as HTML).
+ * Hint content is the single exception — it goes through renderMarkdown()
+ * which uses marked.js with HTML escaping ON.
+ */
+function escHtml(str) {
+  if (str == null) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════
+
+(function init() {
+  // ── marked.js: disable raw HTML passthrough ──────────────────
+  // In marked v9 the old `sanitize` option is removed. Raw HTML in markdown
+  // is passed through to the DOM by default, which is an XSS surface even for
+  // LLM output. We override the html renderer token to escape it as text instead.
+  // Code blocks, inline code, and all other markdown tokens are unaffected —
+  // only raw `<tag>` blocks are neutralised.
+  marked.use({
+    renderer: {
+      html(token) {
+        // token.raw is the original raw HTML string; escape it so it renders as
+        // visible text rather than being injected into the DOM.
+        return escHtml(token.raw);
+      }
+    }
+  });
+
+  // ── Responsive: collapse sidebar by default on mobile ────────
+  // At < 768px the sidebar uses fixed positioning (overlay drawer).
+  // Start it translated off-screen; the hamburger reveals it.
+  if (window.innerWidth < 768) {
+    document.getElementById('sidebar').classList.add('-translate-x-full');
+  }
+
+  // ── Esc closes the failing-test disclosure ────────────────────
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      const ta = document.getElementById('analyze-failing-test');
+      if (ta && !ta.classList.contains('hidden')) toggleFailingTest();
+    }
+  });
+
+  // ── Route on load ─────────────────────────────────────────────
+  const token    = localStorage.getItem(TOKEN_KEY);
+  const username = localStorage.getItem(USERNAME_KEY);
+
+  if (token && username) {
+    showApp(username);
+  } else {
+    showAuth(false);
+  }
+})();
+</script>
+</body>
+</html>

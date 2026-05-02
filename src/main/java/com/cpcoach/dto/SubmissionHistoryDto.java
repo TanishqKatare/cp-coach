@@ -20,5 +20,6 @@ public class SubmissionHistoryDto {
     private String        language;        // Language enum name
     private String        verdict;         // Verdict enum name
     private String        bugCategory;     // BugCategory enum name
+    private String        subtletyLevel;   // SubtletyLevel enum name; null for pre-Weekend-4 rows
     private LocalDateTime accessedAt;
 }

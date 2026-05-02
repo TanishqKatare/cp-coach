@@ -42,6 +42,9 @@ logs/
 .DS_Store
 Thumbs.db
 
+# Claude Code dev tool — session-specific, not project source
+.claude/
+
 # Secrets — never commit these
 .env
 *.key

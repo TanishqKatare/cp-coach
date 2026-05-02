@@ -95,6 +95,7 @@ public class UserHistoryService {
                 .language(s.getLanguage().name())
                 .verdict(s.getVerdict().name())
                 .bugCategory(s.getBugCategory() != null ? s.getBugCategory().name() : null)
+                .subtletyLevel(s.getSubtletyLevel() != null ? s.getSubtletyLevel().name() : null)
                 .accessedAt(access.getAccessedAt())
                 .build();
     }

@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 @Repository
@@ -45,4 +46,22 @@ public interface UserRepository extends JpaRepository<User, Long> {
             ) AS combined
             """, nativeQuery = true)
     long countDistinctProblemsAttemptedByUserId(@Param("userId") Long userId);
+
+    /**
+     * Most recent activity timestamp across BOTH junction tables.
+     * Used to populate InsightsDto.lastActiveAt.
+     *
+     * UNION ALL (not UNION) — dedup is unnecessary when taking a MAX,
+     * so UNION ALL avoids the sort/hash step PostgreSQL uses for UNION DISTINCT.
+     *
+     * Returns null when the user has no activity at all (new account).
+     */
+    @Query(value = """
+            SELECT MAX(accessed_at) FROM (
+                SELECT accessed_at FROM user_hint_accesses       WHERE user_id = :userId
+                UNION ALL
+                SELECT accessed_at FROM user_submission_accesses WHERE user_id = :userId
+            ) t
+            """, nativeQuery = true)
+    LocalDateTime findLastActiveAtByUserId(@Param("userId") Long userId);
 }

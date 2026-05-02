@@ -38,5 +38,4 @@ jwt:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
-  api-docs:
-    path: /api-docs
+  # api-docs served at the default /v3/api-docs — permitted by SecurityConfig

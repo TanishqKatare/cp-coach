@@ -24,4 +24,11 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
      * features (Weekend 3+). Most recent first.
      */
     List<Submission> findByProblemIdOrderByAnalyzedAtDesc(Long problemId);
+
+    /**
+     * Weekend 4 backfill: find all rows whose subtlety_level column is still NULL
+     * (i.e. inserted before Weekend 4). SubmissionBackfillService parses the raw
+     * analysis JSON for each and populates the typed column on first startup.
+     */
+    List<Submission> findAllBySubtletyLevelIsNull();
 }

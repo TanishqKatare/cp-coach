@@ -54,6 +54,8 @@ public class SecurityConfig {
                     "/swagger-ui/**",
                     "/swagger-ui.html",
                     "/v3/api-docs/**").permitAll()
+                // Static frontend — the single-page UI and any co-located assets
+                .requestMatchers("/", "/index.html", "/*.js", "/*.css", "/*.ico").permitAll()
                 // Everything else (hints, submissions, /me, history) requires authentication
                 .anyRequest().authenticated()
             )

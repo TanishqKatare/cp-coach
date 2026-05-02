@@ -4,6 +4,7 @@ import com.cpcoach.dto.AnalyzeSubmissionRequest;
 import com.cpcoach.dto.SubmissionAnalysisResponse;
 import com.cpcoach.service.SubmissionService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -13,7 +14,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -67,5 +70,31 @@ public class SubmissionController {
     public ResponseEntity<SubmissionAnalysisResponse> analyze(
             @Valid @ModelAttribute AnalyzeSubmissionRequest request) {
         return ResponseEntity.ok(submissionService.analyzeSubmission(request));
+    }
+
+    @GetMapping("/{id}")
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(
+        summary = "Fetch a submission analysis by ID (history inline view)",
+        description = """
+            Returns the full analysis for a submission previously triggered by the
+            authenticated user. Used by the history screen to display analysis content
+            inline without re-submitting source code.
+
+            Returns 404 if the submission ID does not exist OR if the authenticated user
+            has no access record for it. The response is identical in both cases
+            to prevent ID enumeration.""",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Submission analysis",
+                content = @Content(schema = @Schema(implementation = SubmissionAnalysisResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Not authenticated"),
+            @ApiResponse(responseCode = "404", description = "Submission not found in your history"),
+            @ApiResponse(responseCode = "502", description = "Stored analysis JSON is corrupt")
+        }
+    )
+    public ResponseEntity<SubmissionAnalysisResponse> getSubmissionById(
+            @Parameter(description = "Submission ID from history", example = "17")
+            @PathVariable Long id) {
+        return ResponseEntity.ok(submissionService.getSubmissionById(id));
     }
 }

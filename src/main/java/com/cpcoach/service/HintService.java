@@ -3,6 +3,7 @@ package com.cpcoach.service;
 import com.cpcoach.client.ClaudeClient;
 import com.cpcoach.dto.HintDto;
 import com.cpcoach.dto.HintRequest;
+import com.cpcoach.exception.ProblemNotFoundException;
 import com.cpcoach.model.Hint;
 import com.cpcoach.model.HintLevel;
 import com.cpcoach.model.Problem;
@@ -65,6 +66,31 @@ public class HintService {
 
         recordAccess(user, hint);
         return toDto(hint, false);
+    }
+
+    /**
+     * Fetch a single hint by its ID for display in the history inline view.
+     *
+     * Security: returns 404 (not 403) if the hint doesn't exist OR if the
+     * authenticated user has no access record for it. This prevents ID enumeration
+     * by users who never accessed the hint — the response is identical whether the
+     * hint ID is invalid or just not in this user's history.
+     *
+     * No new UserHintAccess row is created — this is a read-only view of an
+     * already-recorded access.
+     */
+    @Transactional(readOnly = true)
+    public HintDto getHintById(Long id) {
+        User user = securityUtils.getCurrentUser()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Hint endpoint requires authentication but no user was found in security context"));
+
+        Hint hint = hintRepository.findById(id)
+                .filter(h -> userHintAccessRepository.existsByUserIdAndHintId(user.getId(), h.getId()))
+                .orElseThrow(() -> new ProblemNotFoundException(
+                        "Hint " + id + " not found in your history"));
+
+        return toDto(hint, true);   // always cached — it was generated in a prior request
     }
 
     // -------------------------------------------------------------------------

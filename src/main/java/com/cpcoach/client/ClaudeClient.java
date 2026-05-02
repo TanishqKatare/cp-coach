@@ -5,11 +5,13 @@ import com.anthropic.models.messages.ContentBlock;
 import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.Model;
+import com.cpcoach.dto.WeeklySummaryContext;
 import com.cpcoach.exception.AnthropicApiException;
 import com.cpcoach.model.HintLevel;
 import com.cpcoach.model.Language;
 import com.cpcoach.model.Problem;
 import com.cpcoach.model.Verdict;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import org.slf4j.Logger;
@@ -34,11 +36,14 @@ public class ClaudeClient {
     private static final Model MODEL           = Model.CLAUDE_SONNET_4_6;
     private static final long  HINT_TOKENS     = 1024L;
     private static final long  ANALYSIS_TOKENS = 1024L;
+    private static final long  SUMMARY_TOKENS  = 700L;
 
     private final AnthropicClient anthropicClient;
+    private final ObjectMapper    objectMapper;
 
-    public ClaudeClient(AnthropicClient anthropicClient) {
+    public ClaudeClient(AnthropicClient anthropicClient, ObjectMapper objectMapper) {
         this.anthropicClient = anthropicClient;
+        this.objectMapper    = objectMapper;
     }
 
     // -------------------------------------------------------------------------
@@ -98,6 +103,42 @@ public class ClaudeClient {
         // instructions. Logging is inside stripFences so frequent hits are visible.
         return AnalysisPrompts.stripFences(
                 callAndExtract(params, "submission analysis verdict=" + verdict));
+    }
+
+    // -------------------------------------------------------------------------
+    // Weekend 4 — weekly coaching summary
+    // -------------------------------------------------------------------------
+
+    /**
+     * Generate a personalised weekly coaching summary using Claude.
+     *
+     * Returns raw JSON from Claude; parsing into WeeklySummaryDto is done by
+     * WeeklySummaryPrompts.parse() which is called by WeeklySummaryService.
+     * This keeps ClaudeClient free of DTO dependencies beyond the context input.
+     *
+     * Temperature: not set — models after Opus 4.6 reject values other than 1.0
+     * with a 400 error. Default temperature is used.
+     *
+     * @param context fully assembled summary context (built by WeeklySummaryService)
+     * @param isoYearWeek the ISO week key for this summary (for DTO population)
+     * @return parsed WeeklySummaryDto (never null; throws AnthropicApiException on failure)
+     */
+    public com.cpcoach.dto.WeeklySummaryDto generateWeeklySummary(
+            WeeklySummaryContext context, String isoYearWeek) {
+
+        MessageCreateParams params = MessageCreateParams.builder()
+                .model(MODEL)
+                .maxTokens(SUMMARY_TOKENS)
+                .system(WeeklySummaryPrompts.SYSTEM)
+                .addUserMessage(WeeklySummaryPrompts.build(context))
+                .build();
+
+        String raw = callAndExtract(params,
+                "weekly summary user=" + context.getUsername()
+                + " week=" + isoYearWeek
+                + " confidence=" + context.getDataConfidence());
+
+        return WeeklySummaryPrompts.parse(raw, isoYearWeek, context.getDataConfidence(), objectMapper);
     }
 
     // -------------------------------------------------------------------------
